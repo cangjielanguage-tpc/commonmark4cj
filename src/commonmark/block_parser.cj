@@ -4,8 +4,6 @@
 
 package commonmark4cj.commonmark
 
-import std.deriving.*
-
 public abstract class AbstractBlockParser <: BlockParser {
     var sourceIndex: Int = -1
 
@@ -835,8 +833,8 @@ public class IndentedCodeBlockParserFactory <: BlockParserFactory {
     }
 }
 
-@Derive[ToString, Equatable]
-public enum State {
+//@Derive[ToString, Equatable]
+public enum State <: Equatable<State> & ToString {
     // Looking for the start of a definition, i.e. `[`
     | START_DEFINITION
     // Parsing the label, i.e. `foo` within `[foo]`
@@ -850,6 +848,33 @@ public enum State {
 
     // End state, no matter what kind of lines we add, they won't be references
     | PARAGRAPH
+
+    public operator func ==(that: State): Bool {
+        match ((this, that)) {
+            case (START_DEFINITION, START_DEFINITION) => true
+            case (LABEL, LABEL) => true
+            case (DESTINATION, DESTINATION) => true
+            case (START_TITLE, START_TITLE) => true
+            case (TITLE, TITLE) => true
+            case (PARAGRAPH, PARAGRAPH) => true
+            case _ => false
+        }
+    }
+
+    public operator func !=(that: State): Bool {
+        return !(this == that)
+    }
+
+    public func toString(): String {
+       return match (this) {
+            case START_DEFINITION => "START_DEFINITION"
+            case LABEL => "LABEL"
+            case DESTINATION => "DESTINATION"
+            case START_TITLE => "START_TITLE"
+            case TITLE => "TITLE"
+            case PARAGRAPH => "PARAGRAPH"
+        }
+    }
 }
 
 /**
