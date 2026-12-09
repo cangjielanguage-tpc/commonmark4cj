@@ -1,7 +1,7 @@
-
-// 3rd_party_lib:commonmark4cj/build/release/commonmark4cj
-// 3rd_party_lib_ohos:commonmark4cj/build/aarch64-linux-ohos/commonmark4cj
-// dependence: z_test.cj
+// DEPENDENCE: ../z_test.cj
+// EXEC: cjc %import-path %L %l %f z_test.cj --test
+// EXEC: ./main
+// RESOURCES: spec.txt
 
 import commonmark4cj.commonmark.*
 import std.unittest.*
@@ -17,11 +17,10 @@ import std.reflect.{TypeInfo}
 public class ParserTest {
     @TestCase
     public func ioReaderTest(): Unit {
-        let parser: Parser = Parser.builder().inlineParserFactory(InlineParserV2Factory()).build()
+        let parser: Parser = Parser.builder().build()
         var document1: Node
         let input1 = File("spec.txt", Read)
-        let render: StringReader<InputStream> = StringReader(input1)
-        document1 = parser.parseReader(render)
+        document1 = parser.parseReader(input1)
         let spec: String = String.fromUtf8(File.readFrom("spec.txt"))
         let document2: Node = parser.parse(spec)
         let renderer: HtmlRenderer = HtmlRenderer.builder().escapeHtml(true).build()
@@ -30,7 +29,7 @@ public class ParserTest {
 
     @TestCase
     public func customBlockParserFactory(): Unit {
-        let parser: Parser = Parser.builder().inlineParserFactory(InlineParserV2Factory()).customBlockParserFactory(DashBlockParserFactory()).build()
+        let parser: Parser = Parser.builder().customBlockParserFactory(DashBlockParserFactory()).build()
         let document: Node = parser.parse("hey\n\n---\n")
         assertEquals("Paragraph{}", document.getFirstChild()().toString())
         assertEquals("hey", (document.getFirstChild()().getFirstChild()() as Text)().getLiteral())
@@ -40,16 +39,16 @@ public class ParserTest {
     @TestCase
     public func enabledBlockTypes(): Unit {
         let given: String = "# heading 1\n\nnot a heading"
-        var parser: Parser = Parser.builder().inlineParserFactory(InlineParserV2Factory()).build()
+        var parser: Parser = Parser.builder().build()
         var document: Node = parser.parse(given)
         assertEquals("Heading{}", document.getFirstChild()().toString())
         var headersOnly: HashSet<NodeType> = HashSet<NodeType>()
         headersOnly.add("Heading")
-        parser = Parser.builder().inlineParserFactory(InlineParserV2Factory()).enabledBlockTypes(headersOnly).build()
+        parser = Parser.builder().enabledBlockTypes(headersOnly).build()
         document = parser.parse(given)
         assertEquals("Heading{}", document.getFirstChild()().toString())
         var noCoreTypes: HashSet<NodeType> = HashSet<NodeType>()
-        parser = Parser.builder().inlineParserFactory(InlineParserV2Factory()).enabledBlockTypes(noCoreTypes).build()
+        parser = Parser.builder().enabledBlockTypes(noCoreTypes).build()
         document = parser.parse(given)
         assertNotEquals("Heading{}", document.getFirstChild()().toString())
     }
@@ -57,7 +56,7 @@ public class ParserTest {
     @TestCase
     public func indentation(): Unit {
         let given: String = " - 1 space\n   - 3 spaces\n     - 5 spaces\n\t - tab + space"
-        let parser: Parser = Parser.builder().inlineParserFactory(InlineParserV2Factory()).build()
+        let parser: Parser = Parser.builder().build()
         let document: Node = parser.parse(given)
         assertEquals("BulletList{}", document.getFirstChild()().toString())
         var list: Node = document.getFirstChild()()
@@ -73,7 +72,7 @@ public class ParserTest {
 
     @TestCase
     public func inlineParser(): Unit {
-        let parser: Parser = Parser.builder().inlineParserFactory(InlineParserV2Factory()).inlineParserFactory(fakeInlineParserFactory()).build()
+        let parser: Parser = Parser.builder().inlineParserFactory(fakeInlineParserFactory()).build()
         let input: String = "**bold** **bold** ~~strikethrough~~"
         assertEquals(parser.parse(input).getFirstChild()().getFirstChild()().toString(), "ThematicBreak{}")
     }
@@ -95,8 +94,8 @@ class DashBlockParser <: AbstractBlockParser {
 
 class DashBlockParserFactory <: AbstractBlockParserFactory {
     public override func tryStart(state: ParserState, _: MatchedBlockParser): ?BlockStart {
-        if (state.getLine() == ("---")) {
-            return BlockStart.of4Cj(DashBlockParser())
+        if (state.getLine().getContent() == ("---")) {
+            return BlockStart.of(DashBlockParser())
         }
         return BlockStart.none()
     }
@@ -111,13 +110,13 @@ func firstText(n: Node): String {
 }
 
 class fakeInlineParser <: InlineParser {
-    public override func parse(_: String, node: Node): Unit {
+    public func parse(lines: SourceLines, node: Node): Unit {
         node.appendChild(ThematicBreak())
     }
 }
 
 class fakeInlineParserFactory <: InlineParserFactory {
-    public override func create(_: InlineParserContext): InlineParser {
+    public override func create(inlineParserContext: InlineParserContext): InlineParser {
         return fakeInlineParser()
     }
 }

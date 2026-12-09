@@ -247,13 +247,14 @@ public class TextContentRendererTest {
 
         source = "bar\n* foo\n   - bar\n* foo"
         rendered = defaultRenderer().render(parse(source))
-        assertEquals("bar\n* foo\n   - bar\n* foo", rendered)
+        // 0.33：列表前缀按 marker 宽度生成（"* " = 2），不再固定缩进 3 空格
+        assertEquals("bar\n* foo\n  - bar\n* foo", rendered)
         rendered = strippedRenderer().render(parse(source))
         assertEquals("bar foo bar foo", rendered)
 
         source = "bar\n* foo\n   1. bar\n   2. bar\n* foo"
         rendered = defaultRenderer().render(parse(source))
-        assertEquals("bar\n* foo\n   1. bar\n   2. bar\n* foo", rendered)
+        assertEquals("bar\n* foo\n  1. bar\n  2. bar\n* foo", rendered)
         rendered = strippedRenderer().render(parse(source))
         assertEquals("bar foo 1. bar 2. bar foo", rendered)
 

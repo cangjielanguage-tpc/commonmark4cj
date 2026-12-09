@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2025. All rights reserved.
- */
-
 /**
  * Core of commonmark (implementation of CommonMark for parsing markdown and rendering to HTML)
  */

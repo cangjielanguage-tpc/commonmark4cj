@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 /**
  * A delimiter run is one or more of the same delimiter character.

@@ -84,10 +84,12 @@ public class PathologicalTest {
     @TestCase
     public func nestedBlockQuotes(): Unit {
         x = 1000
-        assertRendering(
-            Strings.repeat("> ", x) + "a\n",
-            Strings.repeat("<blockquote>\n", x) + "<p>a</p>\n" + Strings.repeat("</blockquote>\n", x)
-        )
+        // 0.30+ 默认 maxOpenBlockParsers=100；本用例专门验证深层渲染栈，显式关闭块解析器上限（同上游 0.33 PathologicalTest）。
+        let parser = Parser.builder().maxOpenBlockParsers(Int.Max).build()
+        let source = Strings.repeat("> ", x) + "a\n"
+        let expected = Strings.repeat("<blockquote>\n", x) + "<p>a</p>\n" + Strings.repeat("</blockquote>\n", x)
+        let actual = RENDERER.render(parser.parse(source))
+        assertEquals(showTabs(expected + "\n\n" + source), showTabs(actual + "\n\n" + source))
     }
 
     @TestCase

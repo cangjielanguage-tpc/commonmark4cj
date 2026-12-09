@@ -4,7 +4,10 @@ package commonmark4cj.commonmark
  * A map that can be used to store and look up reference definitions by a label. The labels are case-insensitive and
  * normalized, the same way as for {@link LinkReferenceDefinition} nodes.
  *
- * @param <D> the type of value
+ * <p><b>Intentional difference from commonmark-java 0.33:</b> this port uses a non-generic,
+ * "type name + label" flat definition model (see {@link Definitions}) throughout the parser and
+ * extensions. This class is retained for public API surface parity only; it is not used by the
+ * parser. Extension code should use {@link Definitions} instead.
  */
 public class DefinitionMap {
     private let typ: String
@@ -53,12 +56,4 @@ public class DefinitionMap {
         let normalizedLabel = Escaping.normalizeLabelContent(label)
         return definitions.get(normalizedLabel)
     }
-
-    // public func keySet(): Collection<String> {
-    //     return definitions.keys()
-    // }
-
-    // public func values(): Collection<LinkReferenceDefinition> {
-    //     return definitions.values()
-    // }
 }

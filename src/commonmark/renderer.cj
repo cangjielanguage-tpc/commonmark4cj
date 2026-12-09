@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 public interface Renderer {
@@ -37,12 +33,28 @@ public interface NodeRenderer {
      * @param node the node to render, will be an instance of one of {@link #getNodeTypes()}
      */
     func render(node: Node): Unit
+
+    /**
+     * Called before the root node is rendered.
+     *
+     * @param node the root node
+     */
+    func beforeRoot(_: Node): Unit {}
+
+    /**
+     * Called after the root node is rendered.
+     *
+     * @param node the root node
+     */
+    func afterRoot(_: Node): Unit {}
 }
 
 class NodeRendererMap {
+    private let nodeRenderers: ArrayList<NodeRenderer> = ArrayList<NodeRenderer>()
     private let renderers: HashMap<NodeType, NodeRenderer> = HashMap<NodeType, NodeRenderer>()
 
     public func add(nodeRenderer: NodeRenderer): Unit {
+        nodeRenderers.add(nodeRenderer)
         for (nodeType in nodeRenderer.getNodeTypes()) {
             // Overwrite existing renderer
             renderers.add(nodeType, nodeRenderer)
@@ -53,6 +65,18 @@ class NodeRendererMap {
         let nodeRenderer: ?NodeRenderer = renderers.get(node.getNodeType())
         if (nodeRenderer.isSome()) {
             nodeRenderer?.render(node)
+        }
+    }
+
+    public func beforeRoot(node: Node): Unit {
+        for (nodeRenderer in nodeRenderers) {
+            nodeRenderer.beforeRoot(node)
+        }
+    }
+
+    public func afterRoot(node: Node): Unit {
+        for (nodeRenderer in nodeRenderers) {
+            nodeRenderer.afterRoot(node)
         }
     }
 }

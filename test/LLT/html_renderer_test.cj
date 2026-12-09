@@ -277,31 +277,31 @@ class NodeRendererImpl <: NodeRenderer {
         context.getWriter().text("test")
     }
 }
-class AttributeProvider1 <: AttributeProvider {
+class AttributeProvider1 <: AttributesAwareAttributeProvider {
     var i: Int = 0
-    public func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit {
-        attributes.add("key", i.toString())
+    public func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit {
+        attributes.put("key", i.toString())
         i++
     }
 }
-class AttributeProvider2 <: AttributeProvider {
-    public func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit {
+class AttributeProvider2 <: AttributesAwareAttributeProvider {
+    public func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit {
         if (node is FencedCodeBlock && tagName == "code") {
             let fencedCodeBlock: FencedCodeBlock = (node as FencedCodeBlock)()
             // Remove the default attribute for info
             attributes.remove("class")
             // Put info in custom attribute instead
-            attributes.add("data-custom", fencedCodeBlock.getInfo())
+            attributes.put("data-custom", fencedCodeBlock.getInfo())
         } else if (node is FencedCodeBlock && tagName == "pre") {
-            attributes.add("data-code-block", "fenced")
+            attributes.put("data-code-block", "fenced")
         }
     }
 }
-class AttributeProvider3 <: AttributeProvider {
-    public func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit {
+class AttributeProvider3 <: AttributesAwareAttributeProvider {
+    public func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit {
         if (node is Image) {
             attributes.remove("alt")
-            attributes.add("test", "hey")
+            attributes.put("test", "hey")
         }
     }
 }

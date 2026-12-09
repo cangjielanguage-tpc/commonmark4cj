@@ -1,15 +1,29 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
+/**
+ * Controls how line breaks are rendered.
+ */
+public enum LineBreakRendering {
+    /**
+     * Strip all line breaks within blocks and between blocks, resulting in all the text in a single line.
+     */
+    | STRIP
+    /**
+     * Use single line breaks between blocks, not a blank line.
+     */
+    | COMPACT
+    /**
+     * Use a blank line between blocks, except for tight lists.
+     */
+    | SEPARATE_BLOCKS
+}
+
 public class TextContentRenderer <: Renderer {
-    let stripNewlines: Bool
+    let lineBreakRendering: LineBreakRendering
     let nodeRendererFactories: ArrayList<TextContentNodeRendererFactory>
 
     init(builder: TextContentRendererBuilder) {
-        this.stripNewlines = builder.stripNewlines
+        this.lineBreakRendering = builder._lineBreakRendering
 
         this.nodeRendererFactories = ArrayList<TextContentNodeRendererFactory>(builder.nodeRendererFactories.size + 1)
         this.nodeRendererFactories.add(all: builder.nodeRendererFactories)
@@ -29,14 +43,16 @@ public class TextContentRenderer <: Renderer {
     }
 
     public override func render(node: Node, output: StringBuilder): Unit {
-        let context: RendererContext = RendererContext(TextContentWriter(output), this)
+        let context: RendererContext = RendererContext(TextContentWriter(output, lineBreakRendering), this)
         // The first node renderer for a node type "wins".
         for (i in nodeRendererFactories.size - 1..=0 : -1) {
             let nodeRendererFactory: TextContentNodeRendererFactory = nodeRendererFactories[i]
             let nodeRenderer: NodeRenderer = nodeRendererFactory(context)
             context.nodeRendererMap.add(nodeRenderer)
         }
+        context.beforeRoot(node)
         context.render(node)
+        context.afterRoot(node)
     }
 
     public override func render(node: Node): String {
@@ -50,7 +66,7 @@ public class TextContentRenderer <: Renderer {
  * Builder for configuring an {@link TextContentRenderer}. See methods for default configuration.
  */
 public class TextContentRendererBuilder {
-    var stripNewlines: Bool = false
+    var _lineBreakRendering: LineBreakRendering = LineBreakRendering.COMPACT
     let nodeRendererFactories: ArrayList<TextContentNodeRendererFactory> = ArrayList<TextContentNodeRendererFactory>()
 
     /**
@@ -61,6 +77,18 @@ public class TextContentRendererBuilder {
     }
 
     /**
+     * Configure how line breaks (newlines) are rendered, see {@link LineBreakRendering}.
+     * The default is {@link LineBreakRendering#COMPACT}.
+     *
+     * @param lineBreakRendering the mode to use
+     * @return {@code this}
+     */
+    public func lineBreakRendering(lineBreakRendering: LineBreakRendering): TextContentRendererBuilder {
+        this._lineBreakRendering = lineBreakRendering
+        return this
+    }
+
+    /**
      * Set the value of flag for stripping new lines.
      *
      * @param stripNewlines true for stripping new lines and render text as "single line",
@@ -68,8 +96,22 @@ public class TextContentRendererBuilder {
      * @return {@code this}
      */
     public func setStripNewlines(stripNewlines: Bool): TextContentRendererBuilder {
-        this.stripNewlines = stripNewlines
+        this._lineBreakRendering = if (stripNewlines) {
+            LineBreakRendering.STRIP
+        } else {
+            LineBreakRendering.COMPACT
+        }
         return this
+    }
+
+    /**
+     * Whether newlines should be stripped, i.e. text is rendered as a single line.
+     *
+     * @param stripNewlines true for stripping new lines and render text as "single line",
+     *     false for keeping all line breaks
+     */
+    public func stripNewlines(stripNewlines: Bool): TextContentRendererBuilder {
+        return setStripNewlines(stripNewlines)
     }
 
     /**
@@ -93,10 +135,8 @@ public class TextContentRendererBuilder {
      */
     public func extensions(extensions: Iterable<Extension>): TextContentRendererBuilder {
         for (extension in extensions) {
-            if (extension is TextContentRendererExtension) {
-                let htmlRendererExtension: TextContentRendererExtension = (extension as TextContentRendererExtension)
-                    .getOrThrow()
-                htmlRendererExtension.ext(this)
+            if (let textContentRendererExtension: TextContentRendererExtension <- extension) {
+                textContentRendererExtension.ext(this)
             }
         }
         return this
@@ -121,7 +161,15 @@ class RendererContext <: TextContentNodeRendererContext {
     }
 
     public override func stripNewlines(): Bool {
-        return renderer.stripNewlines
+        match (renderer.lineBreakRendering) {
+            case LineBreakRendering.STRIP => return true
+            case LineBreakRendering.COMPACT => return false
+            case LineBreakRendering.SEPARATE_BLOCKS => return false
+        }
+    }
+
+    public override func lineBreakRendering(): LineBreakRendering {
+        return renderer.lineBreakRendering
     }
 
     public override func getWriter(): TextContentWriter {
@@ -130,6 +178,14 @@ class RendererContext <: TextContentNodeRendererContext {
 
     public override func render(node: Node): Unit {
         nodeRendererMap.render(node)
+    }
+
+    public func beforeRoot(node: Node): Unit {
+        nodeRendererMap.beforeRoot(node)
+    }
+
+    public func afterRoot(node: Node): Unit {
+        nodeRendererMap.afterRoot(node)
     }
 }
 
@@ -184,25 +240,23 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     public override func visit(blockQuote: BlockQuote): Unit {
+        // LEFT-POINTING DOUBLE ANGLE QUOTATION MARK
         textContent.write("«")
         visitChildren(blockQuote)
+        textContent.resetBlock()
+        // RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK
         textContent.write("»")
 
-        writeEndOfLineIfNeeded(blockQuote, None)
+        textContent.block()
     }
 
     public override func visit(bulletList: BulletList): Unit {
-        if (listHolder.isSome()) {
-            writeEndOfLine()
-        }
+        textContent.pushTight(bulletList.isTight())
         listHolder = BulletListHolder(listHolder, bulletList)
         visitChildren(bulletList)
-        writeEndOfLineIfNeeded(bulletList, None)
-        if (listHolder().getParent().isSome()) {
-            listHolder = listHolder().getParent()
-        } else {
-            listHolder = None
-        }
+        textContent.popTight()
+        textContent.block()
+        listHolder = listHolder().getParent()
     }
 
     public override func visit(code: Code): Unit {
@@ -212,28 +266,37 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     public override func visit(fencedCodeBlock: FencedCodeBlock): Unit {
-        if (context.stripNewlines()) {
-            textContent.writeStripped(fencedCodeBlock.getLiteral())
-            writeEndOfLineIfNeeded(fencedCodeBlock, None)
+        let literal: String = stripTrailingNewline(fencedCodeBlock.getLiteral())
+        if (stripNewlines()) {
+            textContent.writeStripped(literal)
         } else {
-            textContent.write(fencedCodeBlock.getLiteral())
+            textContent.write(literal)
         }
+        textContent.block()
     }
 
     public override func visit(hardLineBreak: HardLineBreak): Unit {
-        writeEndOfLineIfNeeded(hardLineBreak, None)
+        if (stripNewlines()) {
+            textContent.whitespace()
+        } else {
+            textContent.line()
+        }
     }
 
     public override func visit(heading: Heading): Unit {
         visitChildren(heading)
-        writeEndOfLineIfNeeded(heading, r':')
+        if (stripNewlines()) {
+            textContent.write(": ")
+        } else {
+            textContent.block()
+        }
     }
 
     public override func visit(thematicBreak: ThematicBreak): Unit {
-        if (!context.stripNewlines()) {
+        if (!stripNewlines()) {
             textContent.write("***")
         }
-        writeEndOfLineIfNeeded(thematicBreak, None)
+        textContent.block()
     }
 
     public override func visit(htmlInline: HtmlInline): Unit {
@@ -249,12 +312,13 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     public override func visit(indentedCodeBlock: IndentedCodeBlock): Unit {
-        if (context.stripNewlines()) {
-            textContent.writeStripped(indentedCodeBlock.getLiteral())
-            writeEndOfLineIfNeeded(indentedCodeBlock, None)
+        let literal: String = stripTrailingNewline(indentedCodeBlock.getLiteral())
+        if (stripNewlines()) {
+            textContent.writeStripped(literal)
         } else {
-            textContent.write(indentedCodeBlock.getLiteral())
+            textContent.write(literal)
         }
+        textContent.block()
     }
 
     public override func visit(link: Link): Unit {
@@ -264,52 +328,52 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
     public override func visit(listItem: ListItem): Unit {
         match (listHolder) {
             case Some(orderedListHolder: OrderedListHolder) =>
-                let indent: String = if (context.stripNewlines()) {
-                    ""
-                } else {
-                    orderedListHolder.getIndent()
-                }
-                textContent.write("${indent}${orderedListHolder.getCounter()}${orderedListHolder.getDelimiter()} ")
+                let marker: String = "${orderedListHolder.getCounter()}${orderedListHolder.getDelimiter()}"
+                textContent.write(marker)
+                textContent.write(" ")
+                textContent.pushPrefix(repeat(" ", marker.size + 1))
                 visitChildren(listItem)
-                writeEndOfLineIfNeeded(listItem, None)
+                textContent.block()
+                textContent.popPrefix()
                 orderedListHolder.increaseCounter()
 
-            case _ => match (listHolder) {
-                case Some(bulletListHolder: BulletListHolder) =>
-                    if (!context.stripNewlines()) {
-                        textContent.write("${bulletListHolder.getIndent()}${bulletListHolder.getMarker()} ")
-                    }
-                    visitChildren(listItem)
-                    writeEndOfLineIfNeeded(listItem, None)
-                case _ => ()
-            }
+            case Some(bulletListHolder: BulletListHolder) =>
+                if (!stripNewlines()) {
+                    let marker: String = "${bulletListHolder.getMarker()}"
+                    textContent.write(marker)
+                    textContent.write(" ")
+                    textContent.pushPrefix(repeat(" ", marker.size + 1))
+                }
+                visitChildren(listItem)
+                textContent.block()
+                if (!stripNewlines()) {
+                    textContent.popPrefix()
+                }
+
+            case _ => ()
         }
     }
 
     public override func visit(orderedList: OrderedList): Unit {
-        if (listHolder.isSome()) {
-            writeEndOfLine()
-        }
+        textContent.pushTight(orderedList.isTight())
         listHolder = OrderedListHolder(listHolder, orderedList)
         visitChildren(orderedList)
-        writeEndOfLineIfNeeded(orderedList, None)
-        if (listHolder().getParent().isSome()) {
-            listHolder = listHolder().getParent()
-        } else {
-            listHolder = None
-        }
+        textContent.popTight()
+        textContent.block()
+        listHolder = listHolder().getParent()
     }
 
     public override func visit(paragraph: Paragraph): Unit {
         visitChildren(paragraph)
-        // Add "end of line" only if its "root paragraph.
-        if (paragraph.getParent().isNone() || paragraph.getParent()() is Document) {
-            writeEndOfLineIfNeeded(paragraph, None)
-        }
+        textContent.block()
     }
 
     public override func visit(softLineBreak: SoftLineBreak): Unit {
-        writeEndOfLineIfNeeded(softLineBreak, None)
+        if (stripNewlines()) {
+            textContent.whitespace()
+        } else {
+            textContent.line()
+        }
     }
 
     public override func visit(text: Text): Unit {
@@ -325,11 +389,33 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     private func writeText(text: String): Unit {
-        if (context.stripNewlines()) {
+        if (stripNewlines()) {
             textContent.writeStripped(text)
         } else {
             textContent.write(text)
         }
+    }
+
+    private func stripNewlines(): Bool {
+        match (context.lineBreakRendering()) {
+            case LineBreakRendering.STRIP => return true
+            case _ => return false
+        }
+    }
+
+    private static func stripTrailingNewline(s: String): String {
+        if (s.endsWith("\n")) {
+            return s[0..s.size - 1]
+        }
+        return s
+    }
+
+    private static func repeat(s: String, count: Int64): String {
+        let sb: StringBuilder = StringBuilder()
+        for (_ in 0..count) {
+            sb.append(s)
+        }
+        return sb.toString()
     }
 
     private func writeLink(node: Node, title: ?String, destination: ?String): Unit {
@@ -363,29 +449,6 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
             textContent.write(")")
         }
     }
-
-    private func writeEndOfLineIfNeeded(node: Node, c: ?Rune): Unit {
-        if (context.stripNewlines()) {
-            if (let Some(v) <- c?.toString()) {
-                textContent.write(v)
-            }
-            if (node.getNext().isSome()) {
-                textContent.whitespace()
-            }
-        } else {
-            if (node.getNext().isSome()) {
-                textContent.line()
-            }
-        }
-    }
-
-    private func writeEndOfLine(): Unit {
-        if (context.stripNewlines()) {
-            textContent.whitespace()
-        } else {
-            textContent.line()
-        }
-    }
 }
 
 public interface TextContentNodeRendererContext {
@@ -394,6 +457,17 @@ public interface TextContentNodeRendererContext {
      * false for keeping all line breaks.
      */
     func stripNewlines(): Bool
+
+    /**
+     * Controls how line breaks should be rendered, see {@link LineBreakRendering}.
+     */
+    func lineBreakRendering(): LineBreakRendering {
+        return if (stripNewlines()) {
+            LineBreakRendering.STRIP
+        } else {
+            LineBreakRendering.COMPACT
+        }
+    }
 
     /**
      * @return the writer to use
@@ -420,11 +494,21 @@ public type TextContentNodeRendererFactory = (context: TextContentNodeRendererCo
 
 public class TextContentWriter {
     let buffer: StringBuilder
+    private let lineBreakRendering: LineBreakRendering
 
+    private let prefixes: ArrayList<String> = ArrayList<String>()
+    private var blockSeparator: ?String = None
+    private let tight: ArrayList<Bool> = ArrayList<Bool>()
     private var lastChar: Byte = 0 // 只关注[\x0 :\n]所以用Byte类型
 
-    public TextContentWriter(out: StringBuilder) {
+    public init(out: StringBuilder) {
         buffer = out
+        this.lineBreakRendering = LineBreakRendering.COMPACT
+    }
+
+    public init(out: StringBuilder, lineBreakRendering: LineBreakRendering) {
+        buffer = out
+        this.lineBreakRendering = lineBreakRendering
     }
 
     public func whitespace(): Unit {
@@ -440,19 +524,116 @@ public class TextContentWriter {
     }
 
     public func line(): Unit {
-        if (lastChar != 0 && lastChar != b'\n') {
-            append("\n")
+        append("\n")
+        writePrefixes()
+    }
+
+    /**
+     * Enqueue a block separator. It is written before the next text is written.
+     */
+    public func block(): Unit {
+        blockSeparator = match (lineBreakRendering) {
+            case LineBreakRendering.STRIP => " "
+            case LineBreakRendering.COMPACT => "\n"
+            case LineBreakRendering.SEPARATE_BLOCKS => if (isTight()) {
+                "\n"
+            } else {
+                "\n\n"
+            }
         }
+    }
+
+    /**
+     * Push a prefix onto the top of the stack. All prefixes are written at the beginning of each
+     * line, until the prefix is popped again.
+     *
+     * @param prefix the raw prefix string
+     */
+    public func pushPrefix(prefix: String): Unit {
+        prefixes.add(prefix)
+    }
+
+    /**
+     * Write a prefix.
+     *
+     * @param prefix the raw prefix string to write
+     */
+    public func writePrefix(prefix: String): Unit {
+        write(prefix)
+    }
+
+    /**
+     * Remove the last prefix from the top of the stack.
+     */
+    public func popPrefix(): Unit {
+        if (!prefixes.isEmpty()) {
+            prefixes.remove(at: prefixes.size - 1)
+        }
+    }
+
+    /**
+     * Change whether blocks are tight or loose. Tight blocks are not separated by a blank line.
+     */
+    public func pushTight(tight: Bool): Unit {
+        this.tight.add(tight)
+    }
+
+    /**
+     * Remove the last "tight" setting.
+     */
+    public func popTight(): Unit {
+        if (!tight.isEmpty()) {
+            tight.remove(at: tight.size - 1)
+        }
+    }
+
+    private func isTight(): Bool {
+        return !tight.isEmpty() && tight[tight.size - 1]
+    }
+
+    /**
+     * Discard an enqueued block separator.
+     */
+    public func resetBlock(): Unit {
+        blockSeparator = None
     }
 
     public func writeStripped(str: String): Unit {
-        if (str.size > 0) {
-            append(Regex("[\\r\\n\\s]+").replaceAll(str, " "))
-        }
+        write(Regex("[\\r\\n\\s]+").replaceAll(str, " "))
     }
 
     public func write(s: String): Unit {
+        flushBlockSeparator()
         append(s)
+    }
+
+    /**
+     * Write a character.
+     *
+     * @param c the character to write
+     */
+    public func write(c: Rune): Unit {
+        write("${c}")
+    }
+
+    private func flushBlockSeparator(): Unit {
+        if (let Some(separator) <- blockSeparator) {
+            if (separator == "\n" || separator == "\n\n") {
+                for (_ in 0..separator.size) {
+                    append("\n")
+                    writePrefixes()
+                }
+            } else {
+                append(separator)
+            }
+            blockSeparator = None
+        }
+    }
+
+    private func writePrefixes(): Unit {
+        for (prefix in prefixes) {
+            append(prefix)
+        }
     }
 
     private func append(str: String): Unit {

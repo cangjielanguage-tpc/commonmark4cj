@@ -1,8 +1,6 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.commonmark
+
+import std.unicode.*
 
 /* Character range of ascii type：0-127*/
 public type AsciiByte = Byte
@@ -90,19 +88,24 @@ public class Escaping {
         return normalizeLabelContent(stripped)
     }
 
-    protected static func normalizeLabelContent(input: String): String {
-        let trimmed: String = input.trimAscii()
-        //        let lowercase: String = trimmed.toAsciiLower()
-        //        return WHITESPACE.replaceAll(lowercase, " ")
-        let arr = trimmed.toArray()
-        for (i in 0..arr.size) {
-            if (arr[i] >= b'a' && arr[i] <= b'z') {
-                arr[i] -= 0x20
-            } else if (arr[i] == b'\r' || arr[i] == b'\n' || arr[i] == b'\t') {
-                arr[i] = b' '
+    public static func normalizeLabelContent(input: String): String {
+        // 对齐 commonmark-java：先 toLowerCase(Locale.ROOT) 再 toUpperCase(Locale.ROOT)，
+        // 以便将 U+1E9E（ẞ）折叠为 "SS"；随后把 [ \t\r\n]+ 折叠为单个空格。
+        let caseFolded: String = input.trimAscii().toLower().toUpper()
+        let sb = StringBuilder()
+        var inWhitespace = false
+        for (r in caseFolded.toRuneArray()) {
+            if (r == r' ' || r == r'\t' || r == r'\r' || r == r'\n') {
+                if (!inWhitespace) {
+                    sb.append(r' ')
+                    inWhitespace = true
+                }
+            } else {
+                sb.append(r)
+                inWhitespace = false
             }
         }
-        return unsafe { String.fromUtf8Unchecked(arr) }
+        return sb.toString()
     }
 
     private static func replaceAll(p: Regex, s: String, replacer: Replacer): String {
@@ -185,12 +188,15 @@ public class Html5Entities {
                 } else {
                     codePoint = Int64.parse("0x" + codePointString)
                 }
-                if (codePoint == 0) {
+                // Invalid code points (including the surrogate range, which is not a valid set of
+                // Unicode code points) are replaced by U+FFFD (0.33).
+                if (codePoint <= 0 || codePoint > 0x10FFFF ||
+                    (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
                     return "\u{FFFD}"
                 }
 
                 return String(Rune(codePoint))
-            } catch (e: IllegalArgumentException) {
+            } catch (e: Exception) {
                 return "\u{FFFD}"
             }
         } else {

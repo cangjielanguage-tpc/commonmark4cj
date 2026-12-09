@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.table
 
 let TableBlockType: NodeType = "TableBlock"
@@ -16,16 +12,16 @@ public abstract class TableNodeRenderer <: NodeRenderer {
     }
 
     public override func render(node: Node): Unit {
-        if (node is TableBlock) {
-            renderBlock((node as TableBlock)())
-        } else if (node is TableHead) {
-            renderHead((node as TableHead)())
-        } else if (node is TableBody) {
-            renderBody((node as TableBody)())
-        } else if (node is TableRow) {
-            renderRow((node as TableRow)())
-        } else if (node is TableCell) {
-            renderCell((node as TableCell)())
+        if (let n: TableBlock <- node) {
+            renderBlock(n)
+        } else if (let n: TableHead <- node) {
+            renderHead(n)
+        } else if (let n: TableBody <- node) {
+            renderBody(n)
+        } else if (let n: TableRow <- node) {
+            renderRow(n)
+        } else if (let n: TableCell <- node) {
+            renderCell(n)
         }
     }
 
@@ -140,7 +136,8 @@ public class TableRow <: CustomNode {
     }
 }
 
-public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension {
+public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension &
+    MarkdownRendererExtension {
     private init() {
     }
 
@@ -162,6 +159,93 @@ public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextCo
         rendererBuilder.nodeRendererFactory({
             context => TableTextContentNodeRenderer(context)
         })
+    }
+
+    public func ext(rendererBuilder: MarkdownRendererBuilder): Unit {
+        rendererBuilder.nodeRendererFactory(TableMarkdownNodeRendererFactory())
+    }
+}
+
+class TableMarkdownNodeRenderer <: TableNodeRenderer {
+    private let writer: MarkdownWriter
+    private let context: MarkdownNodeRendererContext
+    // The pipe is escaped when rendering cell content because a pipe in the cell text would
+    // otherwise split the cell.
+    private let pipe: CharMatcher = AsciiMatcher.builder().c(b'|').build()
+    // The alignments of the current table's columns, in order.
+    private let columns: ArrayList<?Alignment> = ArrayList<?Alignment>()
+
+    public init(context: MarkdownNodeRendererContext) {
+        this.context = context
+        this.writer = context.getWriter()
+    }
+
+    protected func renderBlock(tableBlock: TableBlock): Unit {
+        columns.clear()
+        writer.pushTight(true)
+        renderChildren(tableBlock)
+        writer.popTight()
+        writer.block()
+    }
+
+    protected func renderHead(tableHead: TableHead): Unit {
+        renderChildren(tableHead)
+
+        // The header row is followed by the column alignments.
+        for (alignment in columns) {
+            writer.raw("|")
+            if (let Some(a) <- alignment) {
+                match (a) {
+                    case Alignment.LEFT => writer.raw(":---")
+                    case Alignment.RIGHT => writer.raw("---:")
+                    case Alignment.CENTER => writer.raw(":---:")
+                }
+            } else {
+                writer.raw("---")
+            }
+        }
+        writer.raw("|")
+        writer.block()
+    }
+
+    protected func renderBody(tableBody: TableBody): Unit {
+        renderChildren(tableBody)
+    }
+
+    protected func renderRow(tableRow: TableRow): Unit {
+        renderChildren(tableRow)
+        writer.raw("|")
+        writer.block()
+    }
+
+    protected func renderCell(tableCell: TableCell): Unit {
+        if (let Some(parent) <- tableCell.getParent()) {
+            if (let Some(grandParent) <- parent.getParent() && grandParent is TableHead) {
+                columns.add(tableCell.getAlignment())
+            }
+        }
+        writer.raw("|")
+        writer.pushRawEscape(pipe)
+        renderChildren(tableCell)
+        writer.popRawEscape()
+    }
+
+    private func renderChildren(parent: Node): Unit {
+        var node: ?Node = parent.getFirstChild()
+        while (let Some(v) <- node) {
+            node = v.getNext()
+            context.render(v)
+        }
+    }
+}
+
+class TableMarkdownNodeRendererFactory <: MarkdownNodeRendererFactory {
+    public func create(context: MarkdownNodeRendererContext): NodeRenderer {
+        return TableMarkdownNodeRenderer(context)
+    }
+
+    public func getSpecialCharacters(): Set<Byte> {
+        return HashSet<Byte>([b'|'])
     }
 }
 
@@ -218,18 +302,16 @@ class TableHtmlNodeRenderer <: TableNodeRenderer {
         htmlWriter.line()
     }
 
-    private func getAttributes(node: Node, tagName: String): HashMap<String, String> {
-        return context.extendAttributes(node, tagName, HashMap<String, String>())
+    private func getAttributes(node: Node, tagName: String): Attributes {
+        return context.extendAttributes(node, tagName, Attributes())
     }
 
-    private func getCellAttributes(tableCell: TableCell, tagName: String): HashMap<String, String> {
-        if (tableCell.getAlignment().isSome()) {
-            let singletonMap: HashMap<String, String> = HashMap<String, String>(
-                [("align", getAlignValue(tableCell.getAlignment()()))])
-            return context.extendAttributes(tableCell, tagName, singletonMap);
-        } else {
-            return context.extendAttributes(tableCell, tagName, HashMap<String, String>())
+    private func getCellAttributes(tableCell: TableCell, tagName: String): Attributes {
+        let attributes: Attributes = Attributes()
+        if (let Some(alignment) <- tableCell.getAlignment()) {
+            attributes.put("align", getAlignValue(alignment))
         }
+        return context.extendAttributes(tableCell, tagName, attributes)
     }
 
     private static func getAlignValue(alignment: Alignment): String {
@@ -244,7 +326,7 @@ class TableHtmlNodeRenderer <: TableNodeRenderer {
         var node: ?Node = parent.getFirstChild()
         while (let Some(v) <- node) {
             var next: ?Node = v.getNext()
-            context.render(node())
+            context.render(node.getOrThrow())
             node = next
         }
     }
@@ -260,10 +342,11 @@ class TableTextContentNodeRenderer <: TableNodeRenderer {
     }
 
     protected func renderBlock(tableBlock: TableBlock): Unit {
+        // Render rows tight
+        textContentWriter.pushTight(true)
         renderChildren(tableBlock)
-        if (tableBlock.getNext().isSome()) {
-            textContentWriter.write("\n")
-        }
+        textContentWriter.popTight()
+        textContentWriter.block()
     }
 
     protected func renderHead(tableHead: TableHead): Unit {
@@ -275,34 +358,24 @@ class TableTextContentNodeRenderer <: TableNodeRenderer {
     }
 
     protected func renderRow(tableRow: TableRow): Unit {
-        textContentWriter.line()
         renderChildren(tableRow)
-        textContentWriter.line()
+        textContentWriter.block()
     }
 
     protected func renderCell(tableCell: TableCell): Unit {
         renderChildren(tableCell)
-        textContentWriter.write("|")
-        textContentWriter.whitespace()
-    }
-
-    private func renderLastCell(tableCell: TableCell): Unit {
-        renderChildren(tableCell)
+        // For the last cell in row, don't render the delimiter
+        if (tableCell.getNext().isSome()) {
+            textContentWriter.write("|")
+            textContentWriter.whitespace()
+        }
     }
 
     private func renderChildren(parent: Node): Unit {
         var node: ?Node = parent.getFirstChild()
-        while (node.isSome()) {
-            var next: ?Node = node().getNext()
-
-            // For last cell in row, we dont render the delimiter.
-            if (node() is TableCell && next.isNone()) {
-                renderLastCell((node() as TableCell).getOrThrow())
-            } else {
-                context.render((node()))
-            }
-
-            node = next
+        while (let Some(v) <- node) {
+            node = v.getNext()
+            context.render(v)
         }
     }
 }

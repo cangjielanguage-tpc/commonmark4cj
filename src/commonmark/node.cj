@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2025. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
@@ -10,6 +6,9 @@ public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
     protected var lastChild: ?Node = None
     protected var prev: ?Node = None
     protected var next: ?Node = None
+    // Nesting depth tracked by InlineParserImpl when Parser.Builder.maxInlineNesting is in
+    // effect; package-internal bookkeeping, not part of the public API.
+    var nestingDepth: Int = 0
 
     public open func accept(visitor: Visitor): Unit
 

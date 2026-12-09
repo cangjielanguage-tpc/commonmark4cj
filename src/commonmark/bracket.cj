@@ -1,6 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
 package commonmark4cj.commonmark
 
 /**
@@ -52,6 +49,11 @@ public class Bracket {
      * Whether there is an unescaped bracket (opening or closing) after this opening bracket in the text parsed so far.
      */
     public var bracketAfter: Bool = false
+
+    /**
+     * The deepest inline nesting depth among the content seen since this bracket was opened.
+     */
+    public var contentNestingDepth: Int = 0
 
     public static func link(bracketNode: Text, bracketPosition: SourcePosition, contentPosition: SourcePosition,
         previous: ?Bracket, previousDelimiter: ?Delimiter): Bracket {

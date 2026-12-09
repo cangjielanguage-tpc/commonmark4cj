@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2025. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 /**
@@ -49,6 +45,11 @@ public interface InlineParserContext {
     func getDelimiterOpenCloseProcessor(): ?DelimiterOpenCloseProcessor
 
     /**
+     * @return the maximum inline nesting depth configured with {@link Parser.Builder#maxInlineNesting}
+     */
+    func getMaxInlineNesting(): Int
+
+    /**
      * Look up a {@link LinkReferenceDefinition} for a given label.
      *
      * @param label the link label to look up
@@ -64,7 +65,7 @@ public interface InlineParserContext {
      *
      * @return the definition if one exists, null otherwise
      */
-    func getDefinition(typ: String, label: String): ?LinkReferenceDefinition
+    func getDefinition(typ: String, label: String): ?Definition
 }
 
 public interface InlineParserFactory {
@@ -78,6 +79,7 @@ class InlineParserContextImpl <: InlineParserContext {
     private let linkProcessors: ArrayList<LinkProcessor>
     private let linkMarkers: HashSet<Rune>
     private let delimiterOpenCloseProcessor: ?DelimiterOpenCloseProcessor
+    private let maxInlineNesting: Int
 
     public init(
         inlineContentParserFactories: ArrayList<InlineContentParserFactory>,
@@ -85,7 +87,8 @@ class InlineParserContextImpl <: InlineParserContext {
         linkProcessors: ArrayList<LinkProcessor>,
         linkMarkers: HashSet<Rune>,
         definitions: Definitions,
-        delimiterOpenCloseProcessor: ?DelimiterOpenCloseProcessor
+        delimiterOpenCloseProcessor: ?DelimiterOpenCloseProcessor,
+        maxInlineNesting: Int
     ) {
         this.inlineContentParserFactories = inlineContentParserFactories
         this.delimiterProcessors = delimiterProcessors
@@ -93,6 +96,7 @@ class InlineParserContextImpl <: InlineParserContext {
         this.linkProcessors = linkProcessors
         this.linkMarkers = linkMarkers
         this.delimiterOpenCloseProcessor = delimiterOpenCloseProcessor
+        this.maxInlineNesting = maxInlineNesting
     }
 
     @Frozen
@@ -119,12 +123,19 @@ class InlineParserContextImpl <: InlineParserContext {
         return delimiterOpenCloseProcessor
     }
 
-    @Frozen
-    public override func getLinkReferenceDefinition(label: String): ?LinkReferenceDefinition {
-        return definitions.getDefinition("LinkReferenceDefinition", label)
+    public func getMaxInlineNesting(): Int {
+        return maxInlineNesting
     }
 
-    public func getDefinition(typ: String, label: String): ?LinkReferenceDefinition {
+    @Frozen
+    public override func getLinkReferenceDefinition(label: String): ?LinkReferenceDefinition {
+        match (definitions.getDefinition("LinkReferenceDefinition", label)) {
+            case Some(v: LinkReferenceDefinition) => return v
+            case _ => return None
+        }
+    }
+
+    public func getDefinition(typ: String, label: String): ?Definition {
         return definitions.getDefinition(typ, label)
     }
 
