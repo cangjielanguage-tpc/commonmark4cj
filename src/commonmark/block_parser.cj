@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2025. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 public abstract class AbstractBlockParser <: BlockParser {
@@ -27,10 +23,10 @@ public abstract class AbstractBlockParser <: BlockParser {
     }
 
     @Frozen
-    public open func getDefinitions(): ArrayList<LinkReferenceDefinition> {
-        return EMPTY_DefinitionMap_LIST
+    public open func getDefinitions(): ArrayList<Definition> {
+        return EMPTY_DEFINITION_LIST
     }
-    private static let EMPTY_DefinitionMap_LIST = ArrayList<LinkReferenceDefinition>(1)
+    private static let EMPTY_DEFINITION_LIST = ArrayList<Definition>(1)
 
     public open func closeBlock(): Unit {}
 
@@ -105,7 +101,7 @@ public interface BlockParser {
      * parsing via {@link org.commonmark.parser.InlineParserContext#getDefinition}.
      */
     @Frozen
-    func getDefinitions(): ArrayList<LinkReferenceDefinition>
+    func getDefinitions(): ArrayList<Definition>
 
     func closeBlock(): Unit
 
@@ -404,7 +400,9 @@ class FencedCodeBlockParser <: AbstractBlockParser {
 
     public init(fenceChar: Rune, fenceLength: Int64, fenceIndent: Int64) {
         block.setFenceChar(fenceChar)
+        block.setFenceCharacter("${fenceChar}")
         block.setFenceLength(fenceLength)
+        block.setOpeningFenceLength(fenceLength)
         block.setFenceIndent(fenceIndent)
     }
 
@@ -448,30 +446,20 @@ class FencedCodeBlockParser <: AbstractBlockParser {
         block.setLiteral(otherLines.toString())
     }
 
-    // spec: A code fence is a sequence of at least three consecutive backtick characters (`) or tildes (~). (Tildes and
-    // backticks cannot be mixed.)
     @Frozen
     public static func checkOpener(line: String, index: Int64, indent: Int64): Option<FencedCodeBlockParser> {
-        var backticks: Int64 = 0
-        var tildes: Int64 = 0
+        // The fence is only the run of the first character, the info string can start directly
+        // after it with the other character (e.g. "```~" or "~~~`").
         var length: Int64 = line.size
-        var i: Int64 = index
-        while (i < length) {
-            match (line[i]) {
-                case '`' => backticks++
-                case '~' => tildes++
-                case _ => break
-            }
-            i++
-        }
-
-        if (backticks >= 3 && tildes == 0) {
+        var backticks: Int64 = Characters.skip(b'`', line, index, length) - index
+        var tildes: Int64 = Characters.skip(b'~', line, index, length) - index
+        if (backticks >= 3) {
             // spec: If the info string comes after a backtick fence, it may not contain any backtick characters.
             if (Characters.find(b'`', line, index + backticks) != -1) {
                 return None
             }
             return FencedCodeBlockParser(r'`', backticks, indent)
-        } else if (tildes >= 3 && backticks == 0) {
+        } else if (tildes >= 3) {
             // spec: Info strings for tilde code blocks can contain backticks and tildes
             return FencedCodeBlockParser(r'~', tildes, indent)
         } else {
@@ -491,7 +479,11 @@ class FencedCodeBlockParser <: AbstractBlockParser {
         }
         // spec: The closing code fence [...] may be followed only by spaces, which are ignored.
         var after: Int64 = Characters.skipSpaceTab(line, index + fences, line.size)
-        return after == line.size
+        if (after == line.size) {
+            block.setClosingFenceLength(fences)
+            return true
+        }
+        return false
     }
 }
 
@@ -669,8 +661,8 @@ class HtmlBlockParser <: AbstractBlockParser {
     public static var BLOCK_PATTERNS: Array<Array<Regex>> = [
         [Regex(""), Regex("")], // not used (no type 0)
         [
-            Regex("^<(?:script|pre|style)(?:\\s|>|$)", IgnoreCase),
-            Regex("</(?:script|pre|style)>", IgnoreCase)
+            Regex("^<(?:script|pre|style|textarea)(?:\\s|>|$)", IgnoreCase),
+            Regex("</(?:script|pre|style|textarea)>", IgnoreCase)
         ],
         [
             Regex("^<!--"),
@@ -681,7 +673,7 @@ class HtmlBlockParser <: AbstractBlockParser {
             Regex("\\?>")
         ],
         [
-            Regex("^<![A-Z]"),
+            Regex("^<![A-Za-z]"),
             Regex(">")
         ],
         [
@@ -693,7 +685,7 @@ class HtmlBlockParser <: AbstractBlockParser {
                 "^</?(?:" + "address|article|aside|" + "base|basefont|blockquote|body|" + "caption|center|col|colgroup|" +
                     "dd|details|dialog|dir|div|dl|dt|" + "fieldset|figcaption|figure|footer|form|frame|frameset|" +
                     "h1|h2|h3|h4|h5|h6|head|header|hr|html|" + "iframe|" + "legend|li|link|" + "main|menu|menuitem|" +
-                    "nav|noframes|" + "ol|optgroup|option|" + "p|param|" + "section|source|summary|" +
+                    "nav|noframes|" + "ol|optgroup|option|" + "p|param|" + "search|section|source|summary|" +
                     "table|tbody|td|tfoot|th|thead|title|tr|track|" + "ul" + ")(?:\\s|[/]?[>]|$)",
                 IgnoreCase
             ),
@@ -892,6 +884,7 @@ public class LinkReferenceDefinitionParser {
     private var titleDelimiter: Byte = 0
     private var title: ?StringBuilder = None
     private var referenceValid: Bool = false
+    private var referenceSourceSpanCount: Int64 = 0
 
     public func parse(line: SourceLine): Unit {
         paragraphLines.add(line)
@@ -924,6 +917,11 @@ public class LinkReferenceDefinitionParser {
 
     public func addSourceSpan(sourceSpan: SourceSpan): Unit {
         sourceSpans.add(sourceSpan)
+        // Clearing paragraphLines commits the current line to a valid definition. Its span arrives
+        // after parsing, so record the boundary here.
+        if (paragraphLines.isEmpty()) {
+            referenceSourceSpanCount = sourceSpans.size
+        }
     }
     /**
      * @return the lines that are normal paragraph content, without newlines
@@ -1107,14 +1105,16 @@ public class LinkReferenceDefinitionParser {
         }
 
         var d: String = Escaping.unescapeString(destination)
-        let t: ?String = if (let Some(title) <- title) {
-            Escaping.unescapeString(title.toString())
+        // A title that is still open at the end of input is not a valid title.
+        let t: ?String = if (state != State.TITLE && title.isSome()) {
+            Escaping.unescapeString(title.getOrThrow().toString())
         } else {
             None
         }
         let definition = LinkReferenceDefinition(label().toString(), d, t)
-        definition.setSourceSpans(sourceSpans)
-        sourceSpans.clear()
+        definition.setSourceSpans(sourceSpans[0..referenceSourceSpanCount])
+        sourceSpans.remove(0..referenceSourceSpanCount)
+        referenceSourceSpanCount = 0
         definitions.add(definition)
 
         label = None
@@ -1219,7 +1219,7 @@ class ListBlockParser <: AbstractBlockParser {
 
         if (inParagraph) {
             // If the list item is ordered, the start number must be 1 to interrupt a paragraph.
-            if (listBlock is OrderedList && (listBlock as OrderedList).getOrThrow().getStartNumber() != 1) {
+            if (let ol: OrderedList <- listBlock && ol.getStartNumber() != 1) {
                 return None
             }
             // Empty list item can not interrupt a paragraph.
@@ -1296,16 +1296,10 @@ class ListBlockParser <: AbstractBlockParser {
      * in agglomerating list items into lists.
      */
     public static func listsMatch(a: ListBlock, b: ListBlock): Bool {
-        if (a is BulletList && b is BulletList) {
-            return equals(
-                (a as BulletList).getOrThrow().getBulletMarker(),
-                (b as BulletList).getOrThrow().getBulletMarker()
-            )
-        } else if (a is OrderedList && b is OrderedList) {
-            return equals(
-                (a as OrderedList).getOrThrow().getDelimiter(),
-                (b as OrderedList).getOrThrow().getDelimiter()
-            )
+        if (let ab: BulletList <- a && let bb: BulletList <- b) {
+            return equals(ab.getBulletMarker(), bb.getBulletMarker())
+        } else if (let ao: OrderedList <- a && let bo: OrderedList <- b) {
+            return equals(ao.getDelimiter(), bo.getDelimiter())
         }
         return false
     }
@@ -1329,12 +1323,13 @@ public class ListBlockParserFactory <: BlockParserFactory {
         }
         var markerIndex: Int64 = state.getNextNonSpaceIndex()
         var markerColumn: Int64 = state.getColumn() + state.getIndent()
-        var inParagraph: Bool = !matchedBlockParser.getParagraphLines().isEmpty()
+        // A paragraph that only has link reference definitions so far is still open (0.32).
+        var inParagraph: Bool = matched is ParagraphParser
         var listData: ListData = ListBlockParser.parseList(state.getLine().getContent(), markerIndex, markerColumn,
             inParagraph) ?? return BlockStart.none()
 
         var newColumn: Int64 = listData.contentColumn
-        var listItemParser: ListItemParser = ListItemParser(newColumn - state.getColumn())
+        var listItemParser: ListItemParser = ListItemParser(state.getIndent(), newColumn - state.getColumn())
 
         // prepend the list block if needed
         if (!(matched is ListBlockParser) || !(ListBlockParser.listsMatch(
@@ -1383,10 +1378,14 @@ class ListItemParser <: AbstractBlockParser {
      */
     private var contentIndent: Int64
 
-    private var hadBlankLine: Bool = false
+    private var lineBlank: Bool = false
 
-    public init(contentIndent: Int64) {
+    private var previousLineBlank: Bool = false
+
+    public init(markerIndent: Int64, contentIndent: Int64) {
         this.contentIndent = contentIndent
+        block.setMarkerIndent(markerIndent)
+        block.setContentIndent(contentIndent)
     }
 
     public func isContainer(): Bool {
@@ -1394,14 +1393,16 @@ class ListItemParser <: AbstractBlockParser {
     }
 
     public func canContain(_: Block): Bool {
-        if (hadBlankLine) {
-            // We saw a blank line in this list item, that means the list block is loose.
+        if (previousLineBlank) {
+            // A new block starts after a blank line, and blank lines after an empty list item end
+            // the item, so this item already has a block before the blank line. That means the
+            // list block is loose.
             //
-            // spec: if any of its constituent list items directly contain two block-level elements with a blank line
-            // between them
+            // spec: if any of its constituent list items directly contain two block-level elements
+            // with a blank line between them
             if (let Some(parent) <- block.getParent()) {
-                if (parent is ListBlock) {
-                    (parent as ListBlock).getOrThrow().setTight(false)
+                if (let lb: ListBlock <- parent) {
+                    lb.setTight(false)
                 }
             }
         }
@@ -1415,14 +1416,15 @@ class ListItemParser <: AbstractBlockParser {
 
     @Frozen
     public func tryContinue(state: ParserState): Option<BlockContinue> {
-        if (state.isBlank()) {
+        // Only remember whether the previous line was blank, so that blank lines inside a block
+        // that continues afterwards (e.g. a code block) don't affect if the list is tight.
+        previousLineBlank = lineBlank
+        lineBlank = state.isBlank()
+        if (lineBlank) {
             if (block.getFirstChild().isNone()) {
                 // Blank line after empty list item
                 return BlockContinue.none()
             } else {
-                var activeBlock: Block = state.getActiveBlockParser().getBlock()
-                // If the active block is a code block, blank lines in it should not affect if the list is tight.
-                hadBlankLine = activeBlock is Paragraph || activeBlock is ListItem
                 return BlockContinue.atIndex(state.getNextNonSpaceIndex())
             }
         }
@@ -1468,8 +1470,13 @@ class ParagraphParser <: AbstractBlockParser {
     }
 
     @Frozen
-    public func getDefinitions(): ArrayList<LinkReferenceDefinition> {
-        linkReferenceDefinitionParser.getDefinitions()
+    public func getDefinitions(): ArrayList<Definition> {
+        let parsed = linkReferenceDefinitionParser.getDefinitions()
+        let result = ArrayList<Definition>(parsed.size)
+        for (def in parsed) {
+            result.add(def)
+        }
+        return result
     }
 
     public func closeBlock(): Unit {
@@ -1501,6 +1508,10 @@ class ParagraphParser <: AbstractBlockParser {
 
 class ThematicBreakParser <: AbstractBlockParser {
     private var block: ThematicBreak = ThematicBreak()
+
+    public init(literal: String) {
+        block.setLiteral(literal)
+    }
 
     @Frozen
     public func getBlock(): Block {
@@ -1546,7 +1557,8 @@ public class ThematicBreakParserFactory <: BlockParserFactory {
         var nextNonSpace: Int64 = state.getNextNonSpaceIndex()
         var line = state.getLine().getContent()
         if (ThematicBreakParser.isThematicBreak(line, nextNonSpace)) {
-            return BlockStart.of(ThematicBreakParser()).atIndex(line.size)
+            var literal: String = line[state.getIndex()..line.size]
+            return BlockStart.of(ThematicBreakParser(literal)).atIndex(line.size)
         } else {
             return BlockStart.none()
         }

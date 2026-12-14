@@ -1,6 +1,7 @@
-// 3rd_party_lib:commonmark4cj/build/release/commonmark4cj
-// 3rd_party_lib_ohos:commonmark4cj/build/aarch64-linux-ohos/commonmark4cj
-// dependence: z_test.cj
+// DEPENDENCE: ../z_test.cj
+// EXEC: cjc %import-path %L %l %f z_test.cj --test
+// EXEC: ./main
+// RESOURCES: spec.txt
 
 import commonmark4cj.commonmark.*
 import std.unittest.*
@@ -193,7 +194,7 @@ public class HtmlRendererTest {
 
     @TestCase
     public func threading(): Unit {
-        let parser: Parser = Parser.builder().inlineParserFactory(InlineParserV2Factory()).build()
+        let parser: Parser = Parser.builder().build()
         let spec: String = String.fromUtf8(File.readFrom("spec.txt"))
         let document: Node = parser.parse(spec)
         let htmlRenderer: HtmlRenderer = HtmlRenderer.builder().build()
@@ -223,7 +224,7 @@ public class HtmlRendererTest {
     }
 
     private func parse(source: String): Node {
-        return Parser.builder().inlineParserFactory(InlineParserV2Factory()).build().parse(source)
+        return Parser.builder().build().parse(source)
     }
 }
 
@@ -240,33 +241,33 @@ class NodeRendererImpl <: NodeRenderer {
     }
 }
 
-class AttributeProvider1 <: AttributeProvider {
+class AttributeProvider1 <: AttributesAwareAttributeProvider {
     var i: Int = 0
-    public func setAttributes(_: Node, _: String, attributes: HashMap<String, String>): Unit {
-        attributes.add("key", i.toString())
+    public func setAttributes(_: Node, _: String, attributes: Attributes): Unit {
+        attributes.put("key", i.toString())
         i++
     }
 }
 
-class AttributeProvider2 <: AttributeProvider {
-    public func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit {
+class AttributeProvider2 <: AttributesAwareAttributeProvider {
+    public func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit {
         if (node is FencedCodeBlock && tagName == "code") {
             let fencedCodeBlock: FencedCodeBlock = (node as FencedCodeBlock)()
             // Remove the default attribute for info
             attributes.remove("class")
             // Put info in custom attribute instead
-            attributes.add("data-custom", fencedCodeBlock.getInfo())
+            attributes.put("data-custom", fencedCodeBlock.getInfo())
         } else if (node is FencedCodeBlock && tagName == "pre") {
-            attributes.add("data-code-block", "fenced")
+            attributes.put("data-code-block", "fenced")
         }
     }
 }
 
-class AttributeProvider3 <: AttributeProvider {
-    public func setAttributes(node: Node, _: String, attributes: HashMap<String, String>): Unit {
+class AttributeProvider3 <: AttributesAwareAttributeProvider {
+    public func setAttributes(node: Node, _: String, attributes: Attributes): Unit {
         if (node is Image) {
             attributes.remove("alt")
-            attributes.add("test", "hey")
+            attributes.put("test", "hey")
         }
     }
 }

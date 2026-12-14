@@ -1,6 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights resvered.
- */
 package commonmark4cj.commonmark
 
 class InlineParserImpl <: InlineParser & InlineParserState {
@@ -11,6 +8,14 @@ class InlineParserImpl <: InlineParser & InlineParserState {
     private let linkProcessors: ArrayList<LinkProcessor>
     private let linkMarkers: BitSet
     private let delimiterOpenCloseProcessor: ?DelimiterOpenCloseProcessor
+
+    /**
+     * Maximum inline nesting depth; when not Int.Max, nesting depth is tracked on nodes/brackets.
+     */
+    private let maxInlineNesting: Int
+
+    /** Whether {@link InlineParserImpl.maxInlineNesting} is in effect, i.e. nesting depth is tracked. */
+    private let limitInlineNesting: Bool
 
     private let inlineParsers: HashMap<Rune, ArrayList<(InlineContentParserFactory, InlineContentParser)>> = HashMap()
     private var scanner: Scanner = unsafe { zeroValue() }
@@ -39,6 +44,8 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         this.linkMarkers = calc.linkMarkers
         this.specialCharacters = calc.specialCharacters
         this.delimiterOpenCloseProcessor = context.getDelimiterOpenCloseProcessor()
+        this.maxInlineNesting = context.getMaxInlineNesting()
+        this.limitInlineNesting = maxInlineNesting != Int.Max
     }
 
     @Frozen
@@ -293,16 +300,14 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         //   - Collapsed: `[foo][]`    (foo is both the text and label)
         //   - Shortcut:  `[foo]`      (foo is both the text and label)
 
-        let text = scanner.getSource(opener.contentPosition, beforeClose).getContent()
-
         // Starting position is after the closing `]`
         let afterClose = scanner.position()
 
         // Maybe an inline link/image
         var destinationTitle = parseInlineDestinationTitle(scanner)
         if (let Some(destinationTitle) <- destinationTitle) {
-            return LinkInfoImpl(opener.markerNode, opener.bracketNode, text, None, destinationTitle.destination,
-                destinationTitle.title, afterClose)
+            return LinkInfoImpl(opener.markerNode, opener.bracketNode, opener.contentPosition, beforeClose, None,
+                destinationTitle.destination, destinationTitle.title, afterClose)
         }
         // Not an inline link/image, rewind back to after `]`.
         scanner.setPosition(afterClose)
@@ -324,10 +329,19 @@ class InlineParserImpl <: InlineParser & InlineParserState {
             return None
         }
 
-        return LinkInfoImpl(opener.markerNode, opener.bracketNode, text, label, None, None, afterClose)
+        return LinkInfoImpl(opener.markerNode, opener.bracketNode, opener.contentPosition, beforeClose, label, None,
+            None, afterClose)
     }
 
-    private func wrapBracket(opener: Bracket, wrapperNode: Node, includeMarker: Bool): Node {
+    private func wrapBracket(opener: Bracket, wrapperNode: Node, includeMarker: Bool): ?Node {
+        // Wrapping this content would nest it one level deeper. Images can contain images, so
+        // without a limit "![".repeat(n) + "x" + "](u)".repeat(n) nests arbitrarily deep, same as
+        // for delimiters. Bail out before changing anything; the caller then treats the brackets as
+        // plain text.
+        if (limitInlineNesting && opener.contentNestingDepth >= maxInlineNesting) {
+            return None
+        }
+
         // Add all nodes between the opening bracket and now (closing bracket) as child nodes of the link
         var n: ?Node = opener.bracketNode.getNext()
         while (let Some(n1) <- n) {
@@ -355,19 +369,29 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         opener.bracketNode.unlink()
         removeLastBracket()
 
+        // Record the depth after removing the bracket, so that it counts towards the content of the
+        // enclosing bracket (if any) instead of this one. Note that processDelimiters above may have
+        // nested the content further, which contentNestingDepth includes by now.
+        recordNestingDepth(wrapperNode, opener.contentNestingDepth + 1)
+
         // Links within links are not allowed. We found this link, so there can be no other link around it.
         if (opener.markerNode.isNone()) {
-            var bracket = lastBracket
-            while (let Some(_bracket) <- bracket) {
-                if (_bracket.markerNode.isNone()) {
-                    // Disallow link opener. It will still get matched, but will not result in a link.
-                    _bracket.allowed = false
-                }
-                bracket = _bracket.previous
-            }
+            disallowPreviousLinks()
         }
 
         return wrapperNode
+    }
+
+    // Links within links are not allowed. We found a link, so there can be no other link around it.
+    // Disallowed brackets will still get matched, but will not result in a link.
+    private func disallowPreviousLinks(): Unit {
+        var bracket = lastBracket
+        while (let Some(_bracket) <- bracket) {
+            if (_bracket.markerNode.isNone()) {
+                _bracket.allowed = false
+            }
+            bracket = _bracket.previous
+        }
     }
 
     private func replaceBracket(opener: Bracket, node: Node, includeMarker: Bool): Node {
@@ -398,6 +422,22 @@ class InlineParserImpl <: InlineParser & InlineParserState {
             _n.unlink()
             n = next
         }
+
+        // Record the depth after removing the bracket, so that it counts towards the content of the
+        // enclosing bracket (if any) instead of this one. The replacement node typically has no
+        // children (e.g. a footnote reference), but a LinkProcessor is free to attach some, so
+        // measure them.
+        recordNestingDepth(node, nestingDepthOfSiblings(node.getFirstChild(), None) + 1)
+
+        // Links within links are not allowed. We found this link, so there can be no other links
+        // around it. Note that this makes any syntax like `[foo]` behave the same as built-in
+        // links, which is probably a good default (it works for footnotes). It might be useful for
+        // a `LinkProcessor` to be able to specify the behavior; something we could add to
+        // `LinkResult` in the future if requested.
+        if (opener.markerNode.isNone() || !includeMarker) {
+            disallowPreviousLinks()
+        }
+
         return node
     }
 
@@ -409,7 +449,18 @@ class InlineParserImpl <: InlineParser & InlineParserState {
     }
 
     private func removeLastBracket(): Unit {
+        let bracket: ?Bracket = lastBracket
         lastBracket = lastBracket?.previous ?? None
+        // Whatever was nested inside this bracket is now content of the enclosing bracket, either
+        // as the child nodes of the link/image this bracket formed, or (if it didn't form one, for
+        // example because the nesting limit was hit) as the nodes that were between the brackets.
+        // Propagating the depth here on every pop is essential: without it a bracket that was
+        // rejected by the nesting limit would leave its parent's depth at 0, and the limit could
+        // be bypassed.
+        if (let Some(popped) <- bracket && let Some(parent) <- lastBracket &&
+            popped.contentNestingDepth > parent.contentNestingDepth) {
+            parent.contentNestingDepth = popped.contentNestingDepth
+        }
     }
 
     /**
@@ -602,7 +653,12 @@ class InlineParserImpl <: InlineParser & InlineParserState {
     }
 
     private func processDelimiters(stackBottom: ?Delimiter): Unit {
-        var openersBottom: HashMap<Rune, ?Delimiter> = HashMap<Rune, ?Delimiter>()
+        // Keep track of the bottom of each kind of opener to have a lower bound on search. The key
+        // also distinguishes by the length of the closer run modulo 3 and whether it can open,
+        // because those influence whether a particular opener is rejected by the "multiple of 3"
+        // rule (see EmphasisDelimiterProcessor). Without that distinction a single rejected opener
+        // would have to be rescanned by every following closer, which is quadratic.
+        var openersBottom: HashMap<DelimiterSearchKey, Delimiter> = HashMap<DelimiterSearchKey, Delimiter>()
 
         // find first closer above stackBottom:
         var closerOption: ?Delimiter = lastDelimiter
@@ -619,20 +675,51 @@ class InlineParserImpl <: InlineParser & InlineParserState {
                 continue
             }
 
+            let searchKey = DelimiterSearchKey(delimiterChar,
+                closer.getOriginalLength() % 3 + (if (closer.canOpen()) {
+                    3
+                } else {
+                    0
+                }))
+            let openerBottom: ?Delimiter = openersBottom.get(searchKey)
+
             let openingDelimiterChar: Rune = delimiterProcessor().getOpeningCharacter()
 
             // Found delimiter closer. Now look back for first matching opener.
             var usedDelims: Int64 = 0
             var openerFound: Bool = false
-            var potentialOpenerFound: Bool = false
+            var createdNode: ?Node = None
+            var matchDepth: Int = 0
+            // The depth of the content is monotonically non-decreasing as opener moves further
+            // back (the range it would wrap only grows), so instead of rescanning that ever-growing
+            // range from scratch for every candidate we extend a running maximum, scanning each
+            // newly-exposed segment once.
+            var scanBoundary: Text = closer.getCloser()
+            var contentDepth: Int = 0
             var openerOption: ?Delimiter = closer.previous
-            while (let Some(opener) <- openerOption && stackBottom != opener && openersBottom.get(delimiterChar) !=
-                    opener) {
+            while (let Some(opener) <- openerOption && stackBottom != opener &&
+                    (openerBottom.isNone() || openerBottom.getOrThrow() != opener)) {
+                if (limitInlineNesting) {
+                    let segmentDepth = nestingDepthOfSiblings(opener.getOpener().getNext(), scanBoundary)
+                    if (segmentDepth > contentDepth) {
+                        contentDepth = segmentDepth
+                    }
+                    scanBoundary = opener.getOpener()
+                    if (contentDepth >= maxInlineNesting) {
+                        // Because the depth only grows as we move further back, no opener can
+                        // match anymore.
+                        break
+                    }
+                }
                 if (opener.canOpen() && opener.delimiterChar == openingDelimiterChar) {
-                    potentialOpenerFound = true
                     usedDelims = delimiterProcessor().process(opener, closer)
                     if (usedDelims > 0) {
                         openerFound = true
+                        matchDepth = contentDepth + 1
+                        // The node process() just created is inserted right after the opener's
+                        // innermost remaining character; grab it now, before the character removal
+                        // below unlinks that very character.
+                        createdNode = opener.getOpener().getNext()
                         break
                     }
                 }
@@ -640,22 +727,14 @@ class InlineParserImpl <: InlineParser & InlineParserState {
             }
 
             if (!openerFound) {
-                if (!potentialOpenerFound) {
-                    /*
-                     Set lower bound for future searches for openers.
-                     Only do this when we didn't even have a potential opener
-                     (one that matches the character and can open).
-                     If an opener was rejected because of the number of delimiters
-                     (e.g. because of the "multiple of 3" rule),
-                     we want to consider it next time because the number
-                     of delimiters can change as we continue processing.
-                     */
-                    openersBottom.add(delimiterChar, closer.previous)
-                    if (let Some(v) <- closerOption && !v.canOpen()) {
-                        // We can remove a closer that can't be an opener,
-                        // once we've seen there's no matching opener:
-                        removeDelimiterKeepNode(v)
-                    }
+                // Set lower bound for future searches for openers.
+                if (let Some(previous) <- closer.previous) {
+                    openersBottom.add(searchKey, previous)
+                }
+                if (!closer.canOpen()) {
+                    // We can remove a closer that can't be an opener,
+                    // once we've seen there's no matching opener:
+                    removeDelimiterKeepNode(closer)
                 }
                 closerOption = closer.next
                 continue
@@ -675,6 +754,10 @@ class InlineParserImpl <: InlineParser & InlineParserState {
 
             removeDelimitersBetween(opener, closer)
 
+            if (let Some(node) <- createdNode) {
+                recordNestingDepth(node, matchDepth)
+            }
+
             // No delimiter characters left to process, so we can remove delimiter and the now empty node.
             if (opener.getLength() == 0) {
                 removeDelimiterAndNodes(opener)
@@ -691,6 +774,44 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         while (lastDelimiter.isSome() && lastDelimiter != stackBottom) {
             removeDelimiterKeepNode(lastDelimiter())
         }
+    }
+
+    /**
+     * Remember how deeply nested a node we just created is, so that anything wrapping it later sees
+     * the depth it contributes: an enclosing delimiter pair looks it up via
+     * {@link #nestingDepthOfSiblings}, an enclosing bracket via the running maximum on
+     * {@link Bracket#contentNestingDepth}.
+     */
+    private func recordNestingDepth(node: Node, depth: Int): Unit {
+        if (!limitInlineNesting) {
+            return
+        }
+        node.nestingDepth = depth
+        if (let Some(bracket) <- lastBracket) {
+            if (depth > bracket.contentNestingDepth) {
+                bracket.contentNestingDepth = depth
+            }
+        }
+    }
+
+    // The deepest recorded nesting depth among the siblings starting at first, up to (excluding)
+    // end. Only these direct siblings are inspected; each recorded depth already accounts for its
+    // own subtree.
+    private func nestingDepthOfSiblings(first: ?Node, end: ?Node): Int {
+        var depth: Int = 0
+        var node = first
+        while (let Some(n) <- node) {
+            if (let Some(e) <- end) {
+                if (n == e) {
+                    break
+                }
+            }
+            if (n.nestingDepth > depth) {
+                depth = n.nestingDepth
+            }
+            node = n.getNext()
+        }
+        return depth
     }
 
     private func removeDelimitersBetween(opener: Delimiter, closer: Delimiter): Unit {
@@ -728,20 +849,29 @@ class InlineParserImpl <: InlineParser & InlineParserState {
     }
 
     private func mergeChildTextNodes(node: Node): Unit {
-        // No children or just one child node, no need for merging
+        // No children, no need for merging
         if (node.getFirstChild().isNone()) {
             return
         }
 
-        mergeTextNodesInclusive(node.getFirstChild(), node.getLastChild())
+        // Merge adjacent text nodes among the children of `node` and, iteratively, of all its
+        // descendants. An explicit stack is used rather than recursion so that deeply nested
+        // inline content (e.g. thousands of nested images or emphasis) cannot overflow the call
+        // stack, and so that each node is visited a constant number of times.
+        let parents: ArrayList<Node> = ArrayList<Node>()
+        parents.add(node)
+        while (!parents.isEmpty()) {
+            mergeTextNodesInclusive(parents.remove(at: parents.size - 1), parents)
+        }
     }
 
-    private func mergeTextNodesInclusive(fromNode: ?Node, toNode: ?Node): Unit {
+    private func mergeTextNodesInclusive(parent: Node, parents: ArrayList<Node>): Unit {
         var first: ?Text = None
         var last: ?Text = None
         var length: Int64 = 0
 
-        var nodeOption: ?Node = fromNode
+        var nodeOption: ?Node = parent.getFirstChild()
+        let toNode: ?Node = parent.getLastChild()
         while (let Some(node) <- nodeOption) {
             if (let Some(text: Text) <- nodeOption) {
                 if (first.isNone()) {
@@ -754,7 +884,11 @@ class InlineParserImpl <: InlineParser & InlineParserState {
                 first = Option<Text>.None
                 last = Option<Text>.None
                 length = 0
-                mergeChildTextNodes(node)
+
+                // Defer this child's own children to the outer loop instead of recursing.
+                if (node.getFirstChild().isSome()) {
+                    parents.add(node)
+                }
             }
             if (toNode == node) {
                 break
@@ -803,6 +937,33 @@ class DelimiterData {
         this.characters = characters
         this.canOpen = canOpen
         this.canClose = canClose
+    }
+}
+
+/**
+ * Key for the opener lower bound in {@link InlineParserImpl.processDelimiters}: a delimiter kind,
+ * plus the closer run length modulo 3 and whether the closer can open (the factors that decide
+ * whether the "multiple of 3" rule rejects a matching opener).
+ */
+private class DelimiterSearchKey <: Hashable & Equatable<DelimiterSearchKey> {
+    private let delimiterChar: Rune
+    private let caseNumber: Int64
+
+    init(delimiterChar: Rune, caseNumber: Int64) {
+        this.delimiterChar = delimiterChar
+        this.caseNumber = caseNumber
+    }
+
+    public func hashCode(): Int {
+        return delimiterChar.hashCode() * 31 + caseNumber.hashCode()
+    }
+
+    public operator func ==(other: DelimiterSearchKey): Bool {
+        return delimiterChar == other.delimiterChar && caseNumber == other.caseNumber
+    }
+
+    public operator func !=(other: DelimiterSearchKey): Bool {
+        return !(this == other)
     }
 }
 

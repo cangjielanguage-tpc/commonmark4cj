@@ -23,7 +23,7 @@ public class TestTableParser {
     @TestCase
     func test_table_parser2(): Unit {
         let text = textContentRender("Abc|Def\n---|---")
-        @Assert("Abc| Def\n", text)
+        @Assert("Abc| Def", text)
     }
 
     @TestCase

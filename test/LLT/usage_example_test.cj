@@ -70,10 +70,10 @@ class WordCountVisitor <: AbstractVisitor {
     }
 }
 
-class ImageAttributeProvider <: AttributeProvider {
-    public override func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit {
+class ImageAttributeProvider <: AttributesAwareAttributeProvider {
+    public override func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit {
         if (node is Image) {
-            attributes.add("class", "border")
+            attributes.put("class", "border")
         }
     }
 }

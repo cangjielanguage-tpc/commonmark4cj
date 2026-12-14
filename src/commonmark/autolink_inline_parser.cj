@@ -1,6 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights resvered.
- */
 package commonmark4cj.commonmark
 
 /**
@@ -12,12 +9,22 @@ public class AutolinkInlineParser <: InlineContentParser {
     private static let EMAIL: Regex = Regex(
         #"^([a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)$"#)
 
+    /**
+     * Stop scanning at `<` as well, so that input consisting of many opener characters (e.g.
+     * `<`.repeat(100000)) doesn't rescan the whole remaining input for every single one.
+     */
+    private static let ANGLE_BRACKETS: AsciiMatcher = AsciiMatcher.builder().c(b'<').c(b'>').build()
+
     // @Override
     public func tryParse(inlineParserState: InlineParserState): ParsedInline {
         let scanner: Scanner = inlineParserState.getScanner()
         scanner.next()
         let textStart: SourcePosition = scanner.position()
-        if (scanner.find(b'>') > 0) {
+        if (scanner.find(ANGLE_BRACKETS) > 0) {
+            if (scanner.peek() != b'>') {
+                // Stopped at another '<', so this isn't an autolink.
+                return ParsedInline.none()
+            }
             let textSource: SourceLines = scanner.getSource(textStart, scanner.position())
             let content: String = textSource.getContent()
             scanner.next()

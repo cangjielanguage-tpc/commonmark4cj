@@ -644,9 +644,9 @@ public class TableTT {
     @TestCase
     func TestTablesTextContent(): Unit {
         let tt: TablesTextContentTest = TablesTextContentTest()
-        @PowerAssert(tt.assertRendering("Abc|Def\n---|---", "Abc| Def\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n---|---", "Abc| Def"))
 
-        let expected = "Abc\n"
+        let expected = "Abc"
         @PowerAssert(tt.assertRendering("|Abc\n|---\n", expected))
         @PowerAssert(tt.assertRendering("|Abc|\n|---|\n", expected))
         @PowerAssert(tt.assertRendering("Abc|\n---|\n", expected))
@@ -654,48 +654,48 @@ public class TableTT {
         @PowerAssert(tt.assertRendering("Abc\n|---\n", "Abc\n|---"))
 
 
-        let expected2 = "Abc\n1\n"
+        let expected2 = "Abc\n1"
         @PowerAssert(tt.assertRendering("|Abc\n|---\n|1", expected2))
         @PowerAssert(tt.assertRendering("|Abc|\n|---|\n|1|", expected2))
         @PowerAssert(tt.assertRendering("Abc|\n---|\n1|", expected2))
         @PowerAssert(tt.assertRendering("|Abc\n---\n|1", "|Abc\n|1"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n1|2", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n1|2", "Abc| Def\n1| 2"))
 
         @PowerAssert(tt.assertRendering("Abc|Def|Ghi\n---|---\n1|2|3", "Abc|Def|Ghi\n---|---\n1|2|3"))
 
-        @PowerAssert(tt.assertRendering(" Abc  | Def \n --- | --- \n 1 | 2 ", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering(" Abc  | Def \n --- | --- \n 1 | 2 ", "Abc| Def\n1| 2"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n    1|2", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n    1|2", "Abc| Def\n1| 2"))
 
-        @PowerAssert(tt.assertRendering("|Abc|Def|\n|---|---|\n|1|2|", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("|Abc|Def|\n|---|---|\n|1|2|", "Abc| Def\n1| 2"))
 
-        @PowerAssert(tt.assertRendering("*Abc*|Def\n---|---\n1|2", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("*Abc*|Def\n---|---\n1|2", "Abc| Def\n1| 2"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n1\\|2|20", "Abc| Def\n1|2| 20\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n1\\|2|20", "Abc| Def\n1|2| 20"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n:---|---\n1|2", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n:---|---\n1|2", "Abc| Def\n1| 2"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n---:|---\n1|2", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n---:|---\n1|2", "Abc| Def\n1| 2"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n:---:|---\n1|2", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n:---:|---\n1|2", "Abc| Def\n1| 2"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n---|:---:\n1|2", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n---|:---:\n1|2", "Abc| Def\n1| 2"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n :--- |---\n1|2", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n :--- |---\n1|2", "Abc| Def\n1| 2"))
 
         @PowerAssert(tt.assertRendering("Abc|Def\n: ---|---", "Abc|Def\n: ---|---"))
         @PowerAssert(tt.assertRendering("Abc|Def\n--- :|---", "Abc|Def\n--- :|---"))
         @PowerAssert(tt.assertRendering("Abc|Def\n---|: ---", "Abc|Def\n---|: ---"))
         @PowerAssert(tt.assertRendering("Abc|Def\n---|--- :", "Abc|Def\n---|--- :"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n1|2|3", "Abc| Def\n1| 2\n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n1|2|3", "Abc| Def\n1| 2"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def|Ghi\n---|---|---\n1|2", "Abc| Def| Ghi\n1| 2| \n"))
+        @PowerAssert(tt.assertRendering("Abc|Def|Ghi\n---|---|---\n1|2", "Abc| Def| Ghi\n1| 2| "))
 
-        @PowerAssert(tt.assertRendering("> Abc|Def\n> ---|---\n> 1|2", "«\nAbc| Def\n1| 2\n»"))
+        @PowerAssert(tt.assertRendering("> Abc|Def\n> ---|---\n> 1|2", "«Abc| Def\n1| 2»"))
 
-        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n1|2\nlazy", "Abc| Def\n1| 2\nlazy| \n"))
+        @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n1|2\nlazy", "Abc| Def\n1| 2\nlazy| "))
     }
 }
 

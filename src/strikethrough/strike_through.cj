@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.strikethrough
 
 let StrikethroughType: NodeType = "Strikethrough"
@@ -92,7 +88,8 @@ class StrikethroughDelimiterProcessor <: DelimiterProcessor {
     }
 }
 
-public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension {
+public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension &
+    MarkdownRendererExtension {
     private init() {}
 
     public static func create(): Extension {
@@ -113,5 +110,9 @@ public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension &
         rendererBuilder.nodeRendererFactory({
             context => StrikethroughTextContentNodeRenderer(context)
         })
+    }
+
+    public override func ext(rendererBuilder: MarkdownRendererBuilder): Unit {
+        rendererBuilder.nodeRendererFactory(StrikethroughMarkdownNodeRendererFactory())
     }
 }

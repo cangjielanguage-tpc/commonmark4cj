@@ -190,13 +190,14 @@ public class TextContentRendererChineseTest {
 
         source = "bar\n* 仓%￥\u{FFFD}颉\n   - bar\n* foo"
         rendered = defaultChineseRenderer().render(parse(source))
-        assertEquals("bar\n* 仓%￥\u{FFFD}颉\n   - bar\n* foo", rendered)
+        // 0.33：嵌套列表前缀按 marker 宽度生成（"* " = 2）
+        assertEquals("bar\n* 仓%￥\u{FFFD}颉\n  - bar\n* foo", rendered)
         rendered = strippedChineseRenderer().render(parse(source))
         assertEquals("bar 仓%￥\u{FFFD}颉 bar foo", rendered)
 
         source = "bar 仓%￥\u{FFFD}颉\n* foo\n   1. bar\n   2. bar 仓%￥\u{FFFD}颉\n* foo"
         rendered = defaultChineseRenderer().render(parse(source))
-        assertEquals("bar 仓%￥\u{FFFD}颉\n* foo\n   1. bar\n   2. bar 仓%￥\u{FFFD}颉\n* foo", rendered)
+        assertEquals("bar 仓%￥\u{FFFD}颉\n* foo\n  1. bar\n  2. bar 仓%￥\u{FFFD}颉\n* foo", rendered)
         rendered = strippedChineseRenderer().render(parse(source))
         assertEquals("bar 仓%￥\u{FFFD}颉 foo 1. bar 2. bar 仓%￥\u{FFFD}颉 foo", rendered)
 

@@ -1,6 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights resvered.
- */
 package commonmark4cj.commonmark
 
 public class LinkScanner {
@@ -109,7 +106,7 @@ public class LinkScanner {
         while (scanner.hasNext()) {
             let c = scanner.peek()
             match (c) {
-                case ' ' => return !empty
+                case ' ' => return !empty && parens == 0
                 case '\\' =>
                     scanner.next()
                     if (isEscapable(scanner.peek())) {
@@ -133,13 +130,14 @@ public class LinkScanner {
                     let char = scanner.peek()
                     // or control character
                     if (isISOControl(scanner)) {
-                        return !empty
+                        return !empty && parens == 0
                     }
                     scanner.next()
             }
             empty = false
         }
-        return true
+        // Unbalanced parentheses make the destination invalid (0.32).
+        return parens == 0
     }
 
     private static func isISOControl(scanner: Scanner): Bool {

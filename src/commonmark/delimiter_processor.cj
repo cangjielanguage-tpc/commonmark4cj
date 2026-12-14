@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 public interface DelimiterProcessor {
@@ -64,7 +60,7 @@ class StaggeredDelimiterProcessor <: DelimiterProcessor {
         for (p in processors) {
             let pLen: Int64 = p.getMinLength()
             if (len > pLen) {
-                processors.addBefore(processors.nodeAt(i)(), dp)
+                processors.addBefore(processors.nodeAt(i).getOrThrow(), dp)
                 added = true
                 break
             } else if (len == pLen) {

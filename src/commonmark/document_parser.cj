@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2025. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 class DocumentParser <: ParserState {
@@ -68,13 +64,15 @@ class DocumentParser <: ParserState {
     // private var allBlockParsers: HashSet<AbstractBlockParser> = HashSet<AbstractBlockParser>()
     private let inlineParserContext: InlineParserContext
     private let includeSourceSpans: IncludeSourceSpans
+    private let maxOpenBlockParsers: Int
 
     public init(
         blockParserFactories: ArrayList<BlockParserFactory>,
         inlineParserFactory: InlineParserFactory,
         delimiterProcessors: ArrayList<DelimiterProcessor>,
         inlineParserContext: InlineParserContext,
-        includeSourceSpans: IncludeSourceSpans
+        includeSourceSpans: IncludeSourceSpans,
+        maxOpenBlockParsers: Int
     ) {
         this.blockParserFactories = blockParserFactories
         this.inlineParserFactory = inlineParserFactory
@@ -82,6 +80,7 @@ class DocumentParser <: ParserState {
 
         this.inlineParserContext = inlineParserContext
         this.includeSourceSpans = includeSourceSpans
+        this.maxOpenBlockParsers = maxOpenBlockParsers
 
         this.documentBlockParser = DocumentBlockParser()
         activateBlockParser(OpenBlockParser(this.documentBlockParser, 0))
@@ -362,6 +361,10 @@ class DocumentParser <: ParserState {
     }
 
     private func setNewIndex(newIndex: Int64): Unit {
+        if (newIndex == index) {
+            // Staying where we are, so keep a partially consumed tab (e.g. after ">\t") as it is
+            return
+        }
         if (newIndex >= nextNonSpace) {
             // We can start from here, no need to calculate tab stops again
             index = nextNonSpace
@@ -452,6 +455,9 @@ class DocumentParser <: ParserState {
 
     @Frozen
     private func findBlockStart(blockParser: AbstractBlockParser): Option<BlockStartImpl> {
+        if (openBlockParsers.size > maxOpenBlockParsers) {
+            return None
+        }
         var matchedBlockParser: MatchedBlockParser = MatchedBlockParserImpl(blockParser)
         for (blockParserFactory in blockParserFactories) {
             var result: ?BlockStart = blockParserFactory.tryStart(this, matchedBlockParser)
@@ -495,7 +501,8 @@ class DocumentParser <: ParserState {
             inlineParserContext.getCustomLinkProcessors(),
             inlineParserContext.getCustomLinkMarkers(),
             definitions,
-            inlineParserContext.getDelimiterOpenCloseProcessor()
+            inlineParserContext.getDelimiterOpenCloseProcessor(),
+            inlineParserContext.getMaxInlineNesting()
         )
         if (let Some(ctx) <- (this.inlineParserContext as InlineParserContextImpl)) {
             ctx.calc()

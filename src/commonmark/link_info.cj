@@ -1,6 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights resvered.
- */
 package commonmark4cj.commonmark
 
 /**
@@ -41,11 +38,17 @@ public interface LinkInfo {
 
     /**
      * The text between the first brackets, e.g. `foo` in `[foo][bar]`.
+     * <p>
+     * Call this during link processing with the scanner passed to {@link LinkProcessor#process}.
+     * The text is extracted without changing the scanner's position.
+     *
+     * @param scanner the scanner passed to the link processor
      */
-    func text(): String
+    func text(scanner: Scanner): String
 
     /**
-     * The label, or None for inline links or for shortcut links (in which case {@link #text()} should be used as the label).
+     * The label, or None for inline links or for shortcut links (in which case {@link #text(Scanner)} should be used as
+     * the label).
      */
     func label(): ?String
 
@@ -72,7 +75,9 @@ public interface LinkInfo {
 public class LinkInfoImpl <: LinkInfo {
     private let _marker: ?Text
     private let _openingBracket: Text
-    private let _text: String
+    private let _textStart: SourcePosition
+    private let _textEnd: SourcePosition
+    private var _text: ?String = None
     private let _label: ?String
     private let _destination: ?String
     private let _title: ?String
@@ -81,7 +86,8 @@ public class LinkInfoImpl <: LinkInfo {
     public LinkInfoImpl(
         marker: ?Text,
         openingBracket: Text,
-        text: String,
+        textStart: SourcePosition,
+        textEnd: SourcePosition,
         label: ?String,
         destination: ?String,
         title: ?String,
@@ -89,7 +95,8 @@ public class LinkInfoImpl <: LinkInfo {
     ) {
         this._marker = marker
         this._openingBracket = openingBracket
-        this._text = text
+        this._textStart = textStart
+        this._textEnd = textEnd
         this._label = label
         this._destination = destination
         this._title = title
@@ -107,8 +114,15 @@ public class LinkInfoImpl <: LinkInfo {
     }
 
     // @Override
-    public func text(): String {
-        return _text
+    public func text(scanner: Scanner): String {
+        // Lazily extract the text: eager extraction for every link makes deeply nested images
+        // quadratic, because each closing bracket would copy all of the remaining content.
+        if (let Some(text) <- _text) {
+            return text
+        }
+        let text: String = scanner.getSource(_textStart, _textEnd).getContent()
+        _text = text
+        return text
     }
 
     // @Override

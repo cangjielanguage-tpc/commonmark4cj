@@ -1,32 +1,14 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 public abstract class ListHolder {
-    private static let INDENT_DEFAULT: String = "   "
-    private static let INDENT_EMPTY: String = ""
-
     private let parent: ?ListHolder
-    private let indent: String
 
     init(parent: ?ListHolder) {
         this.parent = parent
-
-        if (parent.isSome()) {
-            indent = parent().indent + INDENT_DEFAULT
-        } else {
-            indent = INDENT_EMPTY
-        }
     }
 
     public func getParent(): ?ListHolder {
         return parent
-    }
-
-    public func getIndent(): String {
-        return indent
     }
 }
 

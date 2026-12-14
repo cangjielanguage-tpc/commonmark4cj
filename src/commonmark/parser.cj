@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2025. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 /**
@@ -23,6 +19,7 @@ public class Parser {
     private let linkMarkers: HashSet<Rune>
     private let inlineParserContext: InlineParserContext
     private let includeSourceSpans: IncludeSourceSpans
+    private let maxOpenBlockParsers: Int
 
     Parser(builder: ParserBuilder) {
         this.blockParserFactories = DocumentParser.calculateBlockParserFactories(
@@ -37,9 +34,10 @@ public class Parser {
         this.linkProcessors = builder.linkProcessors
         this.linkMarkers = builder.linkMarkers
         this.includeSourceSpans = builder._includeSourceSpans
+        this.maxOpenBlockParsers = builder._maxOpenBlockParsers
 
         var context = InlineParserContextImpl(inlineContentParserFactories, delimiterProcessors, linkProcessors,
-            linkMarkers, Definitions(), builder._delimiterOpenCloseProcessor)
+            linkMarkers, Definitions(), builder._delimiterOpenCloseProcessor, builder._maxInlineNesting)
         context.calc()
         this.inlineParserContext = context
         this.inlineParserFactory.create(context)
@@ -94,7 +92,7 @@ public class Parser {
 
     private func createDocumentParser(): DocumentParser {
         return DocumentParser(blockParserFactories, inlineParserFactory, delimiterProcessors, inlineParserContext,
-            includeSourceSpans)
+            includeSourceSpans, maxOpenBlockParsers)
     }
 
     private func postProcess(document: Node): Node {
@@ -117,6 +115,8 @@ public class ParserBuilder {
     var _inlineParserFactory: ?InlineParserFactory = None
     var _includeSourceSpans = IncludeSourceSpans.NONE
     var _delimiterOpenCloseProcessor: ?DelimiterOpenCloseProcessor = None
+    var _maxOpenBlockParsers: Int = 100
+    var _maxInlineNesting: Int = 100
 
     let inlineContentParserFactories: ArrayList<InlineContentParserFactory> = ArrayList()
     let linkProcessors: ArrayList<LinkProcessor> = ArrayList()
@@ -184,6 +184,46 @@ public class ParserBuilder {
      */
     public func includeSourceSpans(includeSourceSpans: IncludeSourceSpans): This {
         this._includeSourceSpans = includeSourceSpans
+        return this
+    }
+
+    /**
+     * Limit how many block parsers may be open at once while parsing.
+     * <p>
+     * Once the limit is reached, additional block starts are treated as plain text instead of
+     * creating deeper nested block structure.
+     * <p>
+     * The default is 100; use {@code Int.Max} for no limit.
+     *
+     * @param maxOpenBlockParsers maximum number of open block parsers, must be zero or greater
+     * @return {@code this}
+     * @throws IllegalArgumentException if {@code maxOpenBlockParsers} is negative
+     */
+    public func maxOpenBlockParsers(maxOpenBlockParsers: Int): This {
+        if (maxOpenBlockParsers < 0) {
+            throw IllegalArgumentException("maxOpenBlockParsers must be >= 0")
+        }
+        this._maxOpenBlockParsers = maxOpenBlockParsers
+        return this
+    }
+
+    /**
+     * Limit how deeply inline content (emphasis, links, images) may nest.
+     * <p>
+     * Once the limit is reached, delimiter and bracket matches that would nest deeper are treated
+     * as plain text instead. The tree can exceed the limit by at most one level.
+     * <p>
+     * The default is 100; use {@code Int.Max} for no limit.
+     *
+     * @param maxInlineNesting maximum inline nesting depth, must be zero or greater
+     * @return {@code this}
+     * @throws IllegalArgumentException if {@code maxInlineNesting} is negative
+     */
+    public func maxInlineNesting(maxInlineNesting: Int): This {
+        if (maxInlineNesting < 0) {
+            throw IllegalArgumentException("maxInlineNesting must be >= 0")
+        }
+        this._maxInlineNesting = maxInlineNesting
         return this
     }
 

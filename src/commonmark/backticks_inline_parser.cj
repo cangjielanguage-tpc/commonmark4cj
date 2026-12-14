@@ -1,12 +1,20 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights resvered.
- */
 package commonmark4cj.commonmark
 
 /**
  * Attempt to parse backticks, returning either a backtick code span or a literal sequence of backticks.
  */
 public class BackticksInlineParser <: InlineContentParser {
+    /**
+     * Keep track of the positions of backtick runs that were scanned, to avoid repeatedly scanning
+     * the same content. Without this, input like distinct lengths of backtick runs is quadratic.
+     */
+    private let backtickPositions: HashMap<Int, SourcePosition> = HashMap<Int, SourcePosition>()
+
+    /**
+     * Whether a scan already ran to the end of the input without finding a closing backtick run.
+     * Once that happens, a run can only be an opener if a run of the same length was seen before it.
+     */
+    private var scannedToEnd: Bool = false
 
     // @Override
     public func tryParse(inlineParserState: InlineParserState): ParsedInline {
@@ -15,9 +23,21 @@ public class BackticksInlineParser <: InlineContentParser {
         let openingTicks: Int = scanner.matchMultiple(b'`')
         let afterOpening: SourcePosition = scanner.position()
 
+        if (scannedToEnd) {
+            let potentialCloser: ?SourcePosition = backtickPositions.get(openingTicks)
+            if (potentialCloser.isNone() || comparePositions(potentialCloser.getOrThrow(), start) <= 0) {
+                // No run of this length after this position, so this can't be a code span.
+                let text: Text = Text(scanner.getSource(start, afterOpening).getContent())
+                return ParsedInline.of(text, afterOpening)
+            }
+        }
+
         while (scanner.find(b'`') > 0) {
             let beforeClosing: SourcePosition = scanner.position()
             let count: Int = scanner.matchMultiple(b'`')
+            if (!scannedToEnd) {
+                backtickPositions.add(count, beforeClosing)
+            }
             if (count == openingTicks) {
                 var content: String = scanner.getSource(afterOpening, beforeClosing).getContent()
                 content = content.replace('\n', ' ')
@@ -34,10 +54,20 @@ public class BackticksInlineParser <: InlineContentParser {
             }
         }
 
+        scannedToEnd = true
+
         // If we got here, we didn't find a matching closing backtick sequence.
         let source: SourceLines = scanner.getSource(start, afterOpening)
         let text: Text = Text(source.getContent())
         return ParsedInline.of(text, afterOpening)
+    }
+
+    private func comparePositions(a: SourcePosition, b: SourcePosition): Int {
+        let lineDiff: Int = a.lineIndex - b.lineIndex
+        if (lineDiff != 0) {
+            return lineDiff
+        }
+        return a.index - b.index
     }
 }
 

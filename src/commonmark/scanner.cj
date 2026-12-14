@@ -1,6 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights resvered.
- */
 package commonmark4cj.commonmark
 
 public class Scanner {
@@ -264,6 +261,93 @@ public class Scanner {
         return count
     }
 
+    /**
+     * Find the nearest occurrence of {@code c} at or before the current position and at or after
+     * {@code bound}.
+     * <p>
+     * The current character is included. If found, the scanner is left at the match. Otherwise it is
+     * left at {@code bound} and {@code -1} is returned. {@link #END} is skipped and never matches.
+     *
+     * @param c character to find (including a newline)
+     * @param bound inclusive lower bound, must not be after the current position
+     * @return the number of characters moved backward, or {@code -1} if not found
+     * @throws IllegalArgumentException if {@code bound} is after the current position or outside the input
+     */
+    public func findPrev(c: Byte, bound: SourcePosition): Int {
+        checkLowerBound(bound)
+        return findPrev(c, None, bound.lineIndex, bound.index)
+    }
+
+    /**
+     * Find the nearest character matched by {@code matcher} at or before the current position and at
+     * or after {@code bound}.
+     * <p>
+     * See {@link #findPrev(Byte, SourcePosition)} for the bound, {@link #END}, and a search with no
+     * match. {@link #END} is not passed to {@code matcher}.
+     *
+     * @param matcher matcher applied to each character
+     * @param bound inclusive lower bound, must not be after the current position
+     * @return the number of characters moved backward, or {@code -1} if not found
+     * @throws IllegalArgumentException if {@code bound} is after the current position or outside the input
+     */
+    public func findPrev(matcher: CharMatcher, bound: SourcePosition): Int {
+        checkLowerBound(bound)
+        return findPrev(END, matcher, bound.lineIndex, bound.index)
+    }
+
+    // matcher == None matches c exactly, so the char overload does not need a matcher.
+    private func findPrev(c: Byte, matcher: ?CharMatcher, boundLine: Int, boundIndex: Int): Int {
+        var count: Int = 0
+        while (true) {
+            let cur = peek()
+            let matched = if (let Some(m) <- matcher) {
+                cur != END && m.matches(cur)
+            } else {
+                cur != END && cur == c
+            }
+            if (matched) {
+                return count
+            }
+            if (lineIndex == boundLine && index == boundIndex) {
+                return -1
+            }
+            let lineBefore = lineIndex
+            let indexBefore = index
+            prev()
+            // Beginning of input: prev() is a no-op, so stop instead of spinning.
+            if (lineIndex == lineBefore && index == indexBefore) {
+                return -1
+            }
+            count++
+        }
+        return -1
+    }
+
+    // Move back by one character, reversing next(). From index zero the position moves to the
+    // previous line's length (the newline between lines). At the beginning of the input, including
+    // an empty input, the position is left unchanged.
+    private func prev(): Unit {
+        if (index > 0) {
+            // Step back to the start of the previous UTF-8 sequence so that index stays on a
+            // character boundary (continuation bytes are 0b10xxxxxx).
+            var start = index - 1
+            while (start > 0 && (UInt32(line.getContent()[start]) & 0xC0u32) == 0x80u32) {
+                start--
+            }
+            index = start
+        } else if (lineIndex > 0) {
+            lineIndex--
+            if (lineIndex < lines.size) {
+                setLine(lines[lineIndex])
+            } else {
+                // Landed past the end (after next() at EOF); same representation as next().
+                setLine(SourceLine.of("", None))
+            }
+            index = lineLength
+        }
+        index_next = (-1, -1) // reset the peekRune cache after moving backward
+    }
+
     // Don't expose the Int index, because it would be good if we could switch input to a Collection<String> of lines later
     // instead of one contiguous String.
     public func position(): SourcePosition {
@@ -308,6 +392,27 @@ public class Scanner {
     private func setLine(line: SourceLine): Unit {
         this.line = line
         this.lineLength = line.getContent().size
+    }
+
+    /**
+     * @throws IllegalArgumentException if {@code position} is outside the input
+     */
+    private func checkLowerBound(position: SourcePosition): Unit {
+        // Empty input has no lines; its only position is the canonical (0, 0) cursor.
+        if (lines.isEmpty()) {
+            if (position.lineIndex != 0) {
+                throw IllegalArgumentException("Line index ${position.lineIndex} out of range, number of lines: ${lines.size}")
+            }
+            if (position.index != 0) {
+                throw IllegalArgumentException("Index ${position.index} out of range, line length: 0")
+            }
+        } else {
+            checkPosition(position.lineIndex, position.index)
+        }
+        if (position.lineIndex > lineIndex || (position.lineIndex == lineIndex && position.index > index)) {
+            throw IllegalArgumentException(
+                "Bound line ${position.lineIndex} index ${position.index} is after the current position line ${lineIndex} index ${index}")
+        }
     }
 
     private func checkPosition(lineIndex: Int, index: Int): Unit {

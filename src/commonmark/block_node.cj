@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 public abstract class Block <: Node {
@@ -58,8 +54,21 @@ public abstract class CustomBlock <: Block {
 }
 
 public open class ThematicBreak <: Block {
+    private var literal: ?String = None
+
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
+    }
+
+    /**
+     * @return the source literal that represents this node, if available
+     */
+    public open func getLiteral(): ?String {
+        return literal
+    }
+
+    public open func setLiteral(literal: String): Unit {
+        this.literal = Some(literal)
     }
 
     public open func getNodeType(): NodeType {
@@ -109,7 +118,10 @@ public open class IndentedCodeBlock <: Block {
 
 public open class FencedCodeBlock <: Block {
     private var fenceChar: Rune = NULL_CHAR
+    private var fenceCharacter: ?String = None
     private var fenceLength: Int64 = 0
+    private var openingFenceLength: ?Int64 = None
+    private var closingFenceLength: ?Int64 = None
     private var fenceIndent: Int64 = 0
 
     private var info: String = EMPTY_STRING
@@ -117,6 +129,23 @@ public open class FencedCodeBlock <: Block {
 
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
+    }
+
+    /**
+     * @return the fence character that was used, e.g. ` or ~, if available, or None otherwise
+     */
+    public open func getFenceCharacter(): ?String {
+        if (let Some(value) <- fenceCharacter) {
+            return value
+        }
+        if (fenceChar != NULL_CHAR) {
+            return Some("${fenceChar}")
+        }
+        return None
+    }
+
+    public open func setFenceCharacter(fenceCharacter: String): Unit {
+        this.fenceCharacter = Some(fenceCharacter)
     }
 
     public open func getFenceChar(): Rune {
@@ -133,6 +162,62 @@ public open class FencedCodeBlock <: Block {
 
     public open func setFenceLength(fenceLength: Int64): Unit {
         this.fenceLength = fenceLength
+    }
+
+    /**
+     * @return the length of the opening fence (how many of {@link #getFenceChar()} were used
+     *     to start the code block) if available, or None otherwise
+     */
+    public open func getOpeningFenceLength(): ?Int64 {
+        return openingFenceLength
+    }
+
+    /**
+     * Sets the length of the opening fence.
+     *
+     * @throws IllegalArgumentException if {@code openingFenceLength} is less than 3
+     */
+    public open func setOpeningFenceLength(openingFenceLength: Int64): Unit {
+        if (openingFenceLength < 3) {
+            throw IllegalArgumentException("openingFenceLength needs to be >= 3")
+        }
+        validateFenceLengths(Some(openingFenceLength), closingFenceLength)
+        this.openingFenceLength = Some(openingFenceLength)
+    }
+
+    /**
+     * @return the length of the closing fence (how many of {@link #getFenceChar()} were used
+     *     to end the code block) if available, or None otherwise
+     */
+    public open func getClosingFenceLength(): ?Int64 {
+        return closingFenceLength
+    }
+
+    /**
+     * Sets the length of the closing fence.
+     *
+     * @throws IllegalArgumentException if {@code closingFenceLength} is less than 3
+     */
+    public open func setClosingFenceLength(closingFenceLength: Int64): Unit {
+        if (closingFenceLength < 3) {
+            throw IllegalArgumentException("closingFenceLength needs to be >= 3")
+        }
+        validateFenceLengths(openingFenceLength, Some(closingFenceLength))
+        this.closingFenceLength = Some(closingFenceLength)
+    }
+
+    /**
+     * @throws IllegalArgumentException if the closing fence is shorter than the opening fence
+     */
+    private static func validateFenceLengths(openingFenceLength: ?Int64, closingFenceLength: ?Int64): Unit {
+        if (let Some(opening) <- openingFenceLength) {
+            if (let Some(closing) <- closingFenceLength) {
+                if (closing < opening) {
+                    throw IllegalArgumentException(
+                        "fence lengths required to be: closingFenceLength >= openingFenceLength")
+                }
+            }
+        }
     }
 
     public open func getFenceIndent(): Int64 {
@@ -165,8 +250,36 @@ public open class FencedCodeBlock <: Block {
 }
 
 public open class ListItem <: Block {
+    private var markerIndent: ?Int64 = None
+    private var contentIndent: ?Int64 = None
+
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
+    }
+
+    /**
+     * @return the indent of the marker such as "-" or "1." in columns (spaces or tab stop of 4)
+     *     if available, or None otherwise
+     */
+    public open func getMarkerIndent(): ?Int64 {
+        return markerIndent
+    }
+
+    public open func setMarkerIndent(markerIndent: Int64): Unit {
+        this.markerIndent = Some(markerIndent)
+    }
+
+    /**
+     * @return the indent of the content in columns (spaces or tab stop of 4) if available, or None
+     *     otherwise. The content indent is counted from the beginning of the line and includes the
+     *     marker on the first line.
+     */
+    public open func getContentIndent(): ?Int64 {
+        return contentIndent
+    }
+
+    public open func setContentIndent(contentIndent: Int64): Unit {
+        this.contentIndent = Some(contentIndent)
     }
 
     public open func getNodeType(): NodeType {
@@ -264,7 +377,7 @@ public open class OrderedList <: ListBlock {
     }
 }
 
-public open class LinkReferenceDefinition <: Block {
+public open class LinkReferenceDefinition <: Block & Definition {
     private var label: ?String = None
     private var destination: String = EMPTY_STRING
     private var title: ?String = None

@@ -1,7 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
- */
-
 package commonmark4cj.commonmark
 
 /**
@@ -17,6 +13,9 @@ public class HtmlRenderer <: Renderer {
     let softbreak: String
     let escapeHtml: Bool
     let percentEncodeUrls: Bool
+    let omitSingleParagraphP: Bool
+    let sanitizeUrls: Bool
+    let urlSanitizer: UrlSanitizer
     let attributeProviderFactories: ArrayList<AttributeProviderFactory>
     let nodeRendererFactories: ArrayList<HtmlNodeRendererFactory>
 
@@ -24,6 +23,9 @@ public class HtmlRenderer <: Renderer {
         this.softbreak = builder._softbreak
         this.escapeHtml = builder._escapeHtml
         this.percentEncodeUrls = builder._percentEncodeUrls
+        this.omitSingleParagraphP = builder._omitSingleParagraphP
+        this.sanitizeUrls = builder._sanitizeUrls
+        this.urlSanitizer = builder._urlSanitizer
         this.attributeProviderFactories = ArrayList<AttributeProviderFactory>(builder.attributeProviderFactories)
 
         this.nodeRendererFactories = ArrayList<HtmlNodeRendererFactory>(builder.nodeRendererFactories.size + 1)
@@ -52,7 +54,9 @@ public class HtmlRenderer <: Renderer {
             let nodeRenderer: NodeRenderer = nodeRendererFactory(context)
             context.nodeRendererMap.add(nodeRenderer)
         }
+        context.beforeRoot(node)
         context.render(node)
+        context.afterRoot(node)
     }
 
     public override func render(node: Node): String {
@@ -69,6 +73,9 @@ public class HtmlRendererBuilder {
     var _softbreak: String = "\n"
     var _escapeHtml: Bool = false
     var _percentEncodeUrls: Bool = false
+    var _omitSingleParagraphP: Bool = false
+    var _sanitizeUrls: Bool = false
+    var _urlSanitizer: UrlSanitizer = DefaultUrlSanitizer()
     let attributeProviderFactories: ArrayList<AttributeProviderFactory> = ArrayList<AttributeProviderFactory>()
     let nodeRendererFactories: ArrayList<HtmlNodeRendererFactory> = ArrayList<HtmlNodeRendererFactory>()
 
@@ -129,6 +136,41 @@ public class HtmlRendererBuilder {
     }
 
     /**
+     * Whether documents that only contain a single paragraph should be rendered without the {@code <p>} tag,
+     * defaults to {@code false}.
+     *
+     * @param omitSingleParagraphP true to omit the {@code <p>} tag for a single paragraph
+     * @return {@code this}
+     */
+    public func omitSingleParagraphP(omitSingleParagraphP: Bool): HtmlRendererBuilder {
+        this._omitSingleParagraphP = omitSingleParagraphP
+        return this
+    }
+
+    /**
+     * Whether URLs of link or images should be sanitized by whitelisting protocols, defaults to {@code false}.
+     *
+     * @param sanitizeUrls true to sanitize URLs
+     * @return {@code this}
+     */
+    public func sanitizeUrls(sanitizeUrls: Bool): HtmlRendererBuilder {
+        this._sanitizeUrls = sanitizeUrls
+        return this
+    }
+
+    /**
+     * The sanitizer to use for securing {@link Link} href and {@link Image} src if {@link #sanitizeUrls(boolean)}
+     * is true. Defaults to {@link DefaultUrlSanitizer}.
+     *
+     * @param urlSanitizer the sanitizer to use
+     * @return {@code this}
+     */
+    public func urlSanitizer(urlSanitizer: UrlSanitizer): HtmlRendererBuilder {
+        this._urlSanitizer = urlSanitizer
+        return this
+    }
+
+    /**
      * Add a factory for an attribute provider for adding/changing HTML attributes to the rendered tags.
      *
      * @param attributeProviderFactory the attribute provider factory to add
@@ -160,8 +202,7 @@ public class HtmlRendererBuilder {
      */
     public func extensions(extensions: Iterable<Extension>): HtmlRendererBuilder {
         for (extension in extensions) {
-            if (extension is HtmlRendererExtension) {
-                let htmlRendererExtension: HtmlRendererExtension = (extension as HtmlRendererExtension)()
+            if (let htmlRendererExtension: HtmlRendererExtension <- extension) {
                 htmlRendererExtension.ext(this)
             }
         }
@@ -192,6 +233,18 @@ class HtmlRendererContextImpl <: HtmlNodeRendererContext & AttributeProviderCont
         return htmlRenderer.escapeHtml
     }
 
+    public override func shouldOmitSingleParagraphP(): Bool {
+        return htmlRenderer.omitSingleParagraphP
+    }
+
+    public override func shouldSanitizeUrls(): Bool {
+        return htmlRenderer.sanitizeUrls
+    }
+
+    public override func urlSanitizer(): UrlSanitizer {
+        return htmlRenderer.urlSanitizer
+    }
+
     public override func encodeUrl(url: String): String {
         if (htmlRenderer.percentEncodeUrls) {
             return Escaping.percentEncodeUrl(url)
@@ -203,11 +256,19 @@ class HtmlRendererContextImpl <: HtmlNodeRendererContext & AttributeProviderCont
     public override func extendAttributes(
         node: Node,
         tagName: String,
-        attributes: HashMap<String, String>
-    ): HashMap<String, String> {
-        let attrs: HashMap<String, String> = attributes.clone()
+        attributes: Attributes
+    ): Attributes {
+        let attrs: Attributes = Attributes(attributes.entries())
         setCustomAttributes(node, tagName, attrs)
         return attrs
+    }
+
+    public override func extendAttributes(
+        node: Node,
+        tagName: String,
+        attributes: HashMap<String, String>
+    ): HashMap<String, String> {
+        return extendAttributes(node, tagName, Attributes.fromMap(attributes)).toMap()
     }
 
     public override func getWriter(): HtmlWriter {
@@ -222,9 +283,168 @@ class HtmlRendererContextImpl <: HtmlNodeRendererContext & AttributeProviderCont
         nodeRendererMap.render(node)
     }
 
-    private func setCustomAttributes(node: Node, tagName: String, attrs: HashMap<String, String>): Unit {
+    public func beforeRoot(node: Node): Unit {
+        nodeRendererMap.beforeRoot(node)
+    }
+
+    public func afterRoot(node: Node): Unit {
+        nodeRendererMap.afterRoot(node)
+    }
+
+    private func setCustomAttributes(node: Node, tagName: String, attrs: Attributes): Unit {
         for (attributeProvider in attributeProviders) {
-            attributeProvider.setAttributes(node, tagName, attrs)
+            if (let Some(aware) <- (attributeProvider as AttributesAwareAttributeProvider)) {
+                aware.setAttributes(node, tagName, attrs)
+            } else {
+                let attributesMap = attrs.toMap()
+                attributeProvider.setAttributes(node, tagName, attributesMap)
+                attrs.applyLegacyMap(attributesMap)
+            }
+        }
+    }
+}
+
+/**
+ * Ordered HTML attributes. A {@code None} value means the attribute is rendered without a value
+ * (e.g. {@code data-footnotes}). Insertion order is preserved, which keeps the rendered output stable.
+ */
+public class Attributes {
+    private let values: ArrayList<(String, ?String)>
+
+    public init() {
+        this.values = ArrayList<(String, ?String)>()
+    }
+
+    public init(values: ArrayList<(String, ?String)>) {
+        this.values = ArrayList<(String, ?String)>(values)
+    }
+
+    /**
+     * Set an attribute. Replaces an existing value in place, otherwise appends at the end.
+     */
+    public func put(key: String, value: ?String): Unit {
+        for (i in 0..values.size) {
+            let (k, _) = values[i]
+            if (k == key) {
+                values[i] = (key, value)
+                return
+            }
+        }
+        values.add((key, value))
+    }
+
+    /**
+     * Get the value of an attribute by key.
+     *
+     * Note that this mirrors Java's {@code Map#get}: {@code None} is returned both when the key is
+     * absent and when the attribute is present without a value (see {@link #put}). Use
+     * {@link #containsKey} to tell the two cases apart.
+     */
+    public func get(key: String): ?String {
+        for ((k, v) in values) {
+            if (k == key) {
+                return v
+            }
+        }
+        return None
+    }
+
+    /**
+     * Whether the attribute exists, even if it has no value.
+     */
+    public func containsKey(key: String): Bool {
+        for ((k, _) in values) {
+            if (k == key) {
+                return true
+            }
+        }
+        return false
+    }
+
+    public func remove(key: String): Unit {
+        for (i in 0..values.size) {
+            let (k, _) = values[i]
+            if (k == key) {
+                values.remove(at: i)
+                return
+            }
+        }
+    }
+
+    public func size(): Int64 {
+        return values.size
+    }
+
+    /**
+     * Get a snapshot of the attributes in insertion order.
+     *
+     * Returns a copy so that callers cannot modify the internal state of this instance.
+     */
+    public func entries(): ArrayList<(String, ?String)> {
+        return ArrayList<(String, ?String)>(values)
+    }
+
+    /**
+     * Create attributes from a map, preserving the map's iteration order.
+     */
+    public static func fromMap(map: HashMap<String, String>): Attributes {
+        let attrs = Attributes()
+        for ((key, value) in map) {
+            attrs.put(key, value)
+        }
+        return attrs
+    }
+
+    /**
+     * Convert to a map. Attributes without a value cannot be represented in a {@code HashMap}
+     * and are skipped.
+     */
+    public func toMap(): HashMap<String, String> {
+        let map = HashMap<String, String>()
+        for ((key, value) in values) {
+            if (let Some(text) <- value) {
+                map.add(key, text)
+            }
+        }
+        return map
+    }
+
+    /**
+     * Merge back the modifications a map based (legacy/upstream style) attribute provider made to
+     * the map returned by {@link #toMap}. Existing attributes are updated or removed in place;
+     * attributes added by the provider are appended in lexicographic order so that the rendered
+     * output stays deterministic (a {@code HashMap} has no insertion order).
+     */
+    public func applyLegacyMap(map: HashMap<String, String>): Unit {
+        let snapshot = entries()
+        for ((key, value) in snapshot) {
+            match (map.get(key)) {
+                case Some(newValue) =>
+                    put(key, newValue)
+                case None =>
+                    if (value.isSome()) {
+                        remove(key)
+                    }
+            }
+        }
+        let added = ArrayList<String>()
+        for ((key, _) in map) {
+            if (!containsKey(key)) {
+                added.add(key)
+            }
+        }
+        // Insertion sort: attribute counts are tiny and this avoids extra imports.
+        for (i in 1..added.size) {
+            var j = i
+            while (j > 0 && added[j - 1] > added[j]) {
+                let tmp = added[j]
+                added[j] = added[j - 1]
+                added[j - 1] = tmp
+                j--
+            }
+        }
+        for (key in added) {
+            put(key, map.get(key).getOrThrow())
         }
     }
 }
@@ -272,6 +492,53 @@ public class HtmlWriter {
         append(">")
     }
 
+    /**
+     * Write a tag with ordered attributes. Attributes with a {@code None} value are rendered without a value
+     * (e.g. {@code data-footnotes}).
+     */
+    public func tag(name: String, attrs: ArrayList<(String, ?String)>): Unit {
+        tag(name, attrs, false)
+    }
+
+    /**
+     * Write a tag with ordered attributes, optionally as a void element.
+     */
+    public func tag(name: String, attrs: ArrayList<(String, ?String)>, voidElement: Bool): Unit {
+        append("<")
+        append(name)
+        if (attrs.size > 0) {
+            for ((k, v) in attrs) {
+                append(" ")
+                append(Escaping.escapeHtml(k))
+                match (v) {
+                    case Some(value) =>
+                        append("=\"")
+                        append(Escaping.escapeHtml(value))
+                        append("\"")
+                    case None => ()
+                }
+            }
+        }
+        if (voidElement) {
+            append(" /")
+        }
+        append(">")
+    }
+
+    /**
+     * Write a tag with ordered attributes. Attributes with a {@code None} value are rendered without a value.
+     */
+    public func tag(name: String, attrs: Attributes): Unit {
+        tag(name, attrs, false)
+    }
+
+    /**
+     * Write a tag with ordered attributes, optionally as a void element.
+     */
+    public func tag(name: String, attrs: Attributes, voidElement: Bool): Unit {
+        tag(name, attrs.entries(), voidElement)
+    }
+
     public func line(): Unit {
         if (lastChar != 0 && lastChar != b'\n') {
             append("\n")
@@ -289,6 +556,10 @@ public class HtmlWriter {
 
 /**
  * Extension point for adding/changing attributes on HTML tags for a node.
+ * <p>
+ * This mirrors the upstream commonmark-java signature: attributes are passed as a map.
+ * Extensions that need ordered attributes or attributes without a value should implement
+ * {@link AttributesAwareAttributeProvider} instead.
  */
 public interface AttributeProvider {
 
@@ -305,9 +576,30 @@ public interface AttributeProvider {
      *
      * @param node the node to set attributes for
      * @param tagName the HTML tag name that these attributes are for (e.g. {@code h1}, {@code pre}, {@code code}).
-     * @param attributes the attributes, with any default attributes already set in the map
+     * @param attributes the attributes, with any default attributes already set
      */
     func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit
+}
+
+/**
+ * Attribute provider that operates on ordered {@link Attributes} directly, which additionally
+ * supports attributes without a value. The HTML renderer dispatches such providers to this
+ * overload; the map based method must not be called directly.
+ */
+public interface AttributesAwareAttributeProvider <: AttributeProvider {
+    func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit
+
+    /**
+     * Map-based overload required by {@link AttributeProvider}.
+     *
+     * @throws IllegalStateException always; the HTML renderer dispatches to the
+     *     {@link Attributes} overload and this method must not be called directly
+     */
+    func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit {
+        throw IllegalStateException(
+            "AttributesAwareAttributeProvider must be dispatched through the Attributes overload"
+        )
+    }
 }
 
 /**
@@ -384,13 +676,16 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     public override func visit(paragraph: Paragraph): Unit {
-        let inTightList: Bool = isInTightList(paragraph)
-        if (!inTightList) {
+        let omitP: Bool = isInTightList(paragraph) ||
+            (context.shouldOmitSingleParagraphP() && paragraph.getParent().isSome() &&
+                paragraph.getParent().getOrThrow() is Document && paragraph.getPrevious().isNone() &&
+                paragraph.getNext().isNone())
+        if (!omitP) {
             html.line()
             html.tag("p", getAttrs(paragraph, "p"))
         }
         visitChildren(paragraph)
-        if (!inTightList) {
+        if (!omitP) {
             html.tag("/p")
             html.line()
         }
@@ -412,7 +707,7 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
 
     public override func visit(fencedCodeBlock: FencedCodeBlock): Unit {
         let literal: String = fencedCodeBlock.getLiteral()
-        let attributes: HashMap<String, String> = HashMap<String, String>()
+        let attributes: Attributes = Attributes()
         let info: String = fencedCodeBlock.getInfo()
         if (info.size > 0) {
             let language: String = if (let Some(space) <- info.indexOf(" ")) {
@@ -420,7 +715,7 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
             } else {
                 info
             }
-            attributes.add("class", "language-${language}")
+            attributes.put("class", "language-${language}")
         }
         renderCodeBlock(literal, fencedCodeBlock, attributes)
     }
@@ -444,15 +739,20 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     public override func visit(indentedCodeBlock: IndentedCodeBlock): Unit {
-        renderCodeBlock(indentedCodeBlock.getLiteral(), indentedCodeBlock, EMPTY_MAP)
+        renderCodeBlock(indentedCodeBlock.getLiteral(), indentedCodeBlock, Attributes())
     }
 
     public override func visit(link: Link): Unit {
-        let attrs: HashMap<String, String> = HashMap<String, String>()
-        let url: String = context.encodeUrl(link.getDestination())
-        attrs.add("href", url)
+        let attrs: Attributes = Attributes()
+        var url: String = link.getDestination()
+        if (context.shouldSanitizeUrls()) {
+            url = context.urlSanitizer().sanitizeLinkUrl(url)
+            attrs.put("rel", "nofollow")
+        }
+        url = context.encodeUrl(url)
+        attrs.put("href", url)
         if (let Some(v) <- link.getTitle()) {
-            attrs.add("title", v)
+            attrs.put("title", v)
         }
         html.tag("a", getAttrs(link, "a", attrs))
         visitChildren(link)
@@ -468,25 +768,29 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
 
     public override func visit(orderedList: OrderedList): Unit {
         let start: Int = orderedList.getStartNumber()
-        let attrs: HashMap<String, String> = HashMap<String, String>()
+        let attrs: Attributes = Attributes()
         if (start != 1) {
-            attrs.add("start", start.toString())
+            attrs.put("start", start.toString())
         }
         renderListBlock(orderedList, "ol", getAttrs(orderedList, "ol", attrs))
     }
 
     public override func visit(image: Image): Unit {
-        let url: String = context.encodeUrl(image.getDestination())
+        var url: String = image.getDestination()
+        if (context.shouldSanitizeUrls()) {
+            url = context.urlSanitizer().sanitizeImageUrl(url)
+        }
+        url = context.encodeUrl(url)
 
         let altTextVisitor: AltTextVisitor = AltTextVisitor()
         image.accept(altTextVisitor)
         let altText: String = altTextVisitor.getAltText()
 
-        let attrs: HashMap<String, String> = HashMap<String, String>()
-        attrs.add("src", url)
-        attrs.add("alt", altText)
+        let attrs: Attributes = Attributes()
+        attrs.put("src", url)
+        attrs.put("alt", altText)
         if (let Some(v) <- image.getTitle()) {
-            attrs.add("title", v)
+            attrs.put("title", v)
         }
 
         html.tag("img", getAttrs(image, "img", attrs), true)
@@ -539,7 +843,7 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
         }
     }
 
-    private func renderCodeBlock(literal: String, node: Node, attributes: HashMap<String, String>): Unit {
+    private func renderCodeBlock(literal: String, node: Node, attributes: Attributes): Unit {
         html.line()
         html.tag("pre", getAttrs(node, "pre"))
         html.tag("code", getAttrs(node, "code", attributes))
@@ -549,7 +853,7 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
         html.line()
     }
 
-    private func renderListBlock(listBlock: ListBlock, tagName: String, attributes: HashMap<String, String>): Unit {
+    private func renderListBlock(listBlock: ListBlock, tagName: String, attributes: Attributes): Unit {
         html.line()
         html.tag(tagName, attributes)
         html.line()
@@ -569,12 +873,11 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
         return false
     }
 
-    private func getAttrs(node: Node, tagName: String): HashMap<String, String> {
-        return getAttrs(node, tagName, EMPTY_MAP)
+    private func getAttrs(node: Node, tagName: String): Attributes {
+        return getAttrs(node, tagName, Attributes())
     }
 
-    private func getAttrs(node: Node, tagName: String, defaultAttributes: HashMap<String, String>): HashMap<String,
-        String> {
+    private func getAttrs(node: Node, tagName: String, defaultAttributes: Attributes): Attributes {
         return context.extendAttributes(node, tagName, defaultAttributes)
     }
 }
@@ -588,6 +891,10 @@ class AltTextVisitor <: AbstractVisitor {
 
     public override func visit(text: Text): Unit {
         sb.append(text.getLiteral())
+    }
+
+    public override func visit(code: Code): Unit {
+        sb.append(code.getLiteral())
     }
 
     public override func visit(_: SoftLineBreak): Unit {
@@ -618,6 +925,12 @@ public interface HtmlNodeRendererContext {
     func extendAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): HashMap<String, String>
 
     /**
+     * Attributes aware variant of {@link #extendAttributes}; additionally supports ordered
+     * attributes and attributes without a value.
+     */
+    func extendAttributes(node: Node, tagName: String, attributes: Attributes): Attributes
+
+    /**
      * @return the HTML writer to use
      */
     func getWriter(): HtmlWriter
@@ -639,6 +952,22 @@ public interface HtmlNodeRendererContext {
      * @return whether HTML blocks and tags should be escaped or not
      */
     func shouldEscapeHtml(): Bool
+
+    /**
+     * @return whether documents that only contain a single paragraph should be rendered without the {@code <p>} tag
+     */
+    func shouldOmitSingleParagraphP(): Bool
+
+    /**
+     * @return true if the {@link UrlSanitizer} should be used.
+     */
+    func shouldSanitizeUrls(): Bool
+
+    /**
+     * @return Sanitizer to use for securing {@link Link} href and {@link Image} src if
+     *     {@link #shouldSanitizeUrls()} is true.
+     */
+    func urlSanitizer(): UrlSanitizer
 }
 
 /**

@@ -1,6 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights resvered.
- */
 package commonmark4cj.commonmark
 
 /**
@@ -38,6 +35,16 @@ public class HtmlInlineParser <: InlineContentParser {
         .c(b'>')
         .c(b'`')
         .build()
+
+    // A scan that ran to the end of the input without finding the terminator it was looking for
+    // proves that no later scan in the same inline snippet can find it either (inline parsing only
+    // moves forward). Remembering that stops each `<` from scanning the rest of the input again,
+    // which would be quadratic for input like `<!--` repeated many times. A parser is created for
+    // each inline snippet, so these don't need to be reset.
+    private var noProcessingInstructionEnd: Bool = false
+    private var noCommentEnd: Bool = false
+    private var noCdataEnd: Bool = false
+    private var noDeclarationEnd: Bool = false
 
     // @Override
     public func tryParse(inlineParserState: InlineParserState): ParsedInline {
@@ -140,23 +147,35 @@ public class HtmlInlineParser <: InlineContentParser {
         return false
     }
 
-    private static func tryProcessingInstruction(scanner: Scanner): Bool {
+    private func tryProcessingInstruction(scanner: Scanner): Bool {
         // spec: A processing instruction consists of the string <?, a string of characters not including the string ?>,
         // and the string ?>.
+        if (noProcessingInstructionEnd) {
+            return false
+        }
         scanner.next()
-        while (scanner.find(b'?') > 0) {
+        // find() returns 0 when the next character is already '?', so this must be >= 0 to allow
+        // consecutive question marks such as "??>" (0.32).
+        while (scanner.find(b'?') >= 0) {
             scanner.next()
             if (scanner.next(b'>')) {
                 return true
             }
         }
+        noProcessingInstructionEnd = true
         return false
     }
 
-    private static func tryComment(scanner: Scanner): Bool {
+    private func tryComment(scanner: Scanner): Bool {
         // spec: An [HTML comment](@) consists of `<!-->`, `<!--->`, or  `<!--`, a string of
         // characters not including the string `-->`, and `-->` (see the
         // [HTML spec](html/spec/whatwg/org/multipage/parsing.html#markup-declaration-open-state)).
+
+        if (noCommentEnd) {
+            // Both `<!-->` and `<!--->` contain `-->` themselves, so this can't skip a valid short
+            // comment either.
+            return false
+        }
 
         // Skip first `-`
         scanner.next()
@@ -176,12 +195,18 @@ public class HtmlInlineParser <: InlineContentParser {
             }
         }
 
+        // The loop above only ends when the scan reached the end of the input.
+        noCommentEnd = true
         return false
     }
 
-    private static func tryCdata(scanner: Scanner): Bool {
+    private func tryCdata(scanner: Scanner): Bool {
         // spec: A CDATA section consists of the string <![CDATA[, a string of characters not including the string ]]>,
         // and the string ]]>.
+
+        if (noCdataEnd) {
+            return false
+        }
 
         // Skip `[`
         scanner.next()
@@ -194,22 +219,26 @@ public class HtmlInlineParser <: InlineContentParser {
                     scanner.next()
                 }
             }
+            // The loop above only ends when the scan reached the end of the input.
+            noCdataEnd = true
         }
 
         return false
     }
 
-    private static func tryDeclaration(scanner: Scanner): Bool {
+    private func tryDeclaration(scanner: Scanner): Bool {
         // spec: A declaration consists of the string <!, an ASCII letter, zero or more characters not including
         // the character >, and the character >.
-        scanner.matches(asciiLetter)
-        if (scanner.whitespace() <= 0) {
+        if (noDeclarationEnd) {
             return false
         }
+        scanner.matches(asciiLetter)
         if (scanner.find(b'>') >= 0) {
             scanner.next()
             return true
         }
+        // `find` only returns a negative value when it reached the end of the input.
+        noDeclarationEnd = true
         return false
     }
 }

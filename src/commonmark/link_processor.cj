@@ -1,6 +1,3 @@
-/*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights resvered.
- */
 package commonmark4cj.commonmark
 
 /**
@@ -54,9 +51,12 @@ public class CoreLinkProcessor <: LinkProcessor {
         var ref = if (let Some(label) <- label && !label.isEmpty()) {
             label
         } else {
-            linkInfo.text()
+            linkInfo.text(scanner)
         }
-        var def: ?LinkReferenceDefinition = context.getDefinition("LinkReferenceDefinition", ref)
+        var def: ?LinkReferenceDefinition = match (context.getDefinition("LinkReferenceDefinition", ref)) {
+            case Some(v: LinkReferenceDefinition) => v
+            case _ => None
+        }
         if (let Some(def) <- def) {
             // Reference link
             return _process(linkInfo, scanner, def.getDestination(), def.getTitle())
