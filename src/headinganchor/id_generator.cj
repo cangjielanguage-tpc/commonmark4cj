@@ -1,0 +1,119 @@
+package commonmark4cj.headinganchor
+
+/**
+ * Generates strings to be used as identifiers.
+ *
+ * Use [builder] to create an instance.
+ */
+public class IdGenerator {
+    private let allowedCharacters: Regex
+    private let identityMap: HashMap<String, Int64>
+    private let prefix: String
+    private let suffix: String
+    private let defaultIdentifier: String
+
+    init(builder: IdGeneratorBuilder) {
+        // Mirrors Java's `[\w\-_]+` with Pattern.UNICODE_CHARACTER_CLASS: alphabetic characters
+        // (including letter numbers and other alphabetic characters), marks, decimal digits,
+        // connector punctuation and join controls.
+        this.allowedCharacters = Regex(
+            "[\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}\\x{200C}\\x{200D}\\-_]+",
+            [RegexFlag.Unicode]
+        )
+        this.defaultIdentifier = builder.strDefaultId
+        this.prefix = builder.strPrefix
+        this.suffix = builder.strSuffix
+        this.identityMap = HashMap<String, Int64>()
+    }
+
+    /**
+     * @return a new builder with default arguments
+     */
+    public static func builder(): IdGeneratorBuilder {
+        return IdGeneratorBuilder()
+    }
+
+    /**
+     * Generate an ID based on the provided text and previously generated IDs.
+     *
+     * This method is not thread safe, concurrent calls can end up with non-unique identifiers.
+     *
+     * @param text text that the identifier should be based on. Will be normalised, then used to generate the
+     * identifier.
+     * @return `text` if this is the first instance that the `text` has been passed to the method.
+     * Otherwise, `text + "-" + X` will be returned, where X is the number of times that `text` has previously
+     * been passed in. If `text` is empty, the default identifier given in the constructor will be used.
+     */
+    public func generateId(text: ?String): String {
+        var normalizedIdentity: String = match (text) {
+            case Some(value) => normalizeText(value)
+            case None => defaultIdentifier
+        }
+
+        if (normalizedIdentity.isEmpty()) {
+            normalizedIdentity = defaultIdentifier
+        }
+
+        if (!identityMap.contains(normalizedIdentity)) {
+            identityMap[normalizedIdentity] = 1
+            return prefix + normalizedIdentity + suffix
+        } else {
+            let currentCount: Int64 = identityMap.get(normalizedIdentity) ?? 0
+            identityMap[normalizedIdentity] = currentCount + 1
+            return prefix + normalizedIdentity + "-" + currentCount.toString() + suffix
+        }
+    }
+
+    /**
+     * Assume we've been given a space separated text.
+     *
+     * @param text text to normalize to an ID
+     */
+    private func normalizeText(text: String): String {
+        let firstPassNormalising: String = text.toLower().replace(" ", "-")
+
+        let sb = StringBuilder()
+        for (matchData in allowedCharacters.findAll(firstPassNormalising)) {
+            sb.append(matchData.matchString())
+        }
+        return sb.toString()
+    }
+
+}
+
+public class IdGeneratorBuilder {
+    var strDefaultId: String = "id"
+    var strPrefix: String = ""
+    var strSuffix: String = ""
+
+    public func build(): IdGenerator {
+        return IdGenerator(this)
+    }
+
+    /**
+     * @param value default value for the id to take if no generated id can be extracted. Default "id"
+     * @return `this`
+     */
+    public func defaultId(value: String): IdGeneratorBuilder {
+        strDefaultId = value
+        return this
+    }
+
+    /**
+     * @param value set the value to be prepended to every id generated. Default ""
+     * @return `this`
+     */
+    public func prefix(value: String): IdGeneratorBuilder {
+        strPrefix = value
+        return this
+    }
+
+    /**
+     * @param value set the value to be appended to every id generated. Default ""
+     * @return `this`
+     */
+    public func suffix(value: String): IdGeneratorBuilder {
+        strSuffix = value
+        return this
+    }
+}

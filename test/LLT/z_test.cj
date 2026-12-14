@@ -20,6 +20,16 @@ func assertEquals<T>(expected: T, actual: T): Unit where T <: Equatable<T> {
 func assertNotEquals<T>(expected: T, actual: T): Unit where T <: Equatable<T> {
     @PowerAssert(expected != actual)
 }
+func assertTrue(actual: Bool): Unit {
+    if (!actual) {
+        throw Exception("expected true but was false")
+    }
+}
+func assertFalse(actual: Bool): Unit {
+    if (actual) {
+        throw Exception("expected false but was true")
+    }
+}
 func assertNull<T>(any: ?T): Unit {
     if (any.isSome()) {
         throw Exception("expected null, but was:Some()")
