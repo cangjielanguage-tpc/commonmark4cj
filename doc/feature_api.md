@@ -482,6 +482,16 @@ public class ThematicBreak <: Block {
      * 参数 Visitor - 具体的操作行为
      */
     public func accept(visitor: Visitor): Unit
+    /*
+     * 获取主题分隔线原文（解析器写入，未设置时返回 None）
+     * 返回值 ?String - 原文
+     */
+    public func getLiteral(): ?String
+    /*
+     * 设置主题分隔线原文
+     * 参数 String - 原文
+     */
+    public func setLiteral(literal: String): Unit
 }
 
 public class Document <: Block {
@@ -525,6 +535,16 @@ public class FencedCodeBlock <: Block {
      */
     public func accept(visitor: Visitor): Unit
     /*
+     * 获取围栏字符字符串（"`" 或 "~"；优先返回 setFenceCharacter 的值，否则由 getFenceChar 推导）
+     * 返回值 ?String - 围栏字符，未设置时为 None
+     */
+    public func getFenceCharacter(): ?String
+    /*
+     * 设置围栏字符字符串
+     * 参数 String - 围栏字符
+     */
+    public func setFenceCharacter(fenceCharacter: String): Unit
+    /*
      * 获取围栏字符（反引号 ` 或波浪号 ~，由解析器根据源文本设置，新建节点默认为 NUL）
      * 返回值 Rune - 围栏字符
      */
@@ -535,15 +555,35 @@ public class FencedCodeBlock <: Block {
      */
     public func setFenceChar(fenceChar: Rune): Unit
     /*
-     * 获取围栏代码块长度 至少3
+     * 获取围栏代码块长度（旧接口，兼容保留；0.33 语义见 getOpeningFenceLength）
      * 返回值 Int64 - 围栏代码块长度
      */
     public func getFenceLength(): Int64
     /*
-     * 设置围栏代码块长度
+     * 设置围栏代码块长度（旧接口，兼容保留）
      * 参数 Int64 - 围栏代码块长度
      */
     public func setFenceLength(fenceLength: Int64): Unit
+    /*
+     * 获取开围栏长度（至少 3，未设置时返回 None）
+     * 返回值 ?Int64 - 开围栏长度
+     */
+    public func getOpeningFenceLength(): ?Int64
+    /*
+     * 设置开围栏长度，小于 3 时抛出 IllegalArgumentException
+     * 参数 Int64 - 开围栏长度
+     */
+    public func setOpeningFenceLength(openingFenceLength: Int64): Unit
+    /*
+     * 获取闭围栏长度（未闭合时返回 None）
+     * 返回值 ?Int64 - 闭围栏长度
+     */
+    public func getClosingFenceLength(): ?Int64
+    /*
+     * 设置闭围栏长度，小于 3 或小于开围栏长度时抛出 IllegalArgumentException
+     * 参数 Int64 - 闭围栏长度
+     */
+    public func setClosingFenceLength(closingFenceLength: Int64): Unit
     /*
      * 获取围栏与代码块的缩进量
      * 返回值 Int64 - 围栏与代码块的缩进量
@@ -582,6 +622,26 @@ public class ListItem <: Block {
      * 参数 Visitor - 具体的操作行为
      */
     public func accept(visitor: Visitor): Unit
+    /*
+     * 获取列表标记相对行首的缩进（解析器写入，未设置时返回 None）
+     * 返回值 ?Int64 - 标记缩进
+     */
+    public func getMarkerIndent(): ?Int64
+    /*
+     * 设置列表标记缩进
+     * 参数 Int64 - 标记缩进
+     */
+    public func setMarkerIndent(markerIndent: Int64): Unit
+    /*
+     * 获取列表内容缩进（解析器写入，未设置时返回 None）
+     * 返回值 ?Int64 - 内容缩进
+     */
+    public func getContentIndent(): ?Int64
+    /*
+     * 设置列表内容缩进
+     * 参数 Int64 - 内容缩进
+     */
+    public func setContentIndent(contentIndent: Int64): Unit
 }
 
 public class Heading <: Block {
@@ -682,7 +742,7 @@ public class OrderedList <: ListBlock {
 /**
  * LinkReferenceDefinition节点
  */
-public class LinkReferenceDefinition <: Block {
+public class LinkReferenceDefinition <: Block & Definition {
     /*
      * 初始化
      */
@@ -730,6 +790,40 @@ public class LinkReferenceDefinition <: Block {
      */
     public override func accept(visitor: Visitor): Unit
 }
+
+/**
+ * 可作为定义注册（链接引用、脚注等）并按“节点类型名 + 标签”查询的节点接口
+ */
+public interface Definition {
+    /*
+     * 获取定义节点类型名
+     * 返回值 NodeType - 节点类型（NodeType 为 String 别名）
+     */
+    func getNodeType(): NodeType
+    /*
+     * 获取定义标签
+     * 返回值 ?String - 标签
+     */
+    func getLabel(): ?String
+}
+
+/**
+ * 解析过程中收集的定义表（非泛型，key = 节点类型名 + 规范化标签）
+ */
+public class Definitions {
+    /*
+     * 添加定义（同类型同标签已存在时忽略）
+     * 参数 Definition - 定义节点
+     */
+    public func addDefinition(ref: Definition): Unit
+    /*
+     * 按类型名与标签查询定义（实现内部对标签做规范化）
+     * 参数 String - 定义类型名
+     * 参数 String - 标签
+     * 返回值 ?Definition - 命中的定义，不存在时返回 None
+     */
+    public func getDefinition(typ: String, label: String): ?Definition
+}
 ```
 
 ##### 1.2.2 示例
@@ -757,16 +851,16 @@ public class LinkReferenceDefinition <: Block {
             document.appendChild(thematicBreak)
             document.appendChild(indentedCodeBlock)
             document.appendChild(text)
-            assertEquals("Document{}", blockQuote.getParent()().toString())
+            assertEquals("Document{}", blockQuote.getParent().getOrThrow().toString())
             assertEquals(None, document.getParent())
 
             htmlBlock.setLiteral("p1")
             assertEquals("p1", htmlBlock.getLiteral())
 
-            assertEquals("HtmlBlock{}", thematicBreak.getPrevious()().toString())
+            assertEquals("HtmlBlock{}", thematicBreak.getPrevious().getOrThrow().toString())
 
             htmlBlock.insertBefore(Text("foo"))
-            assertEquals("Text{literal=foo}", htmlBlock.getPrevious()().toString())
+            assertEquals("Text{literal=foo}", htmlBlock.getPrevious().getOrThrow().toString())
 
             assertEquals(true, paragraph != htmlBlock)
         }
@@ -1060,6 +1154,20 @@ public class ParserBuilder {
     public func includeSourceSpans(includeSourceSpans: IncludeSourceSpans): ParserBuilder
 
     /*
+     * 同时开放的块解析器上限，默认 100；超过上限时不再尝试新的块起始
+     * 参数 Int - 上限，小于 0 时抛出 IllegalArgumentException
+     * 返回值 ParserBuilder - ParserBuilder对象
+     */
+    public func maxOpenBlockParsers(maxOpenBlockParsers: Int): ParserBuilder
+
+    /*
+     * 行内嵌套深度上限，默认 100；达到上限后深层结构降级为文本
+     * 参数 Int - 上限，小于 0 时抛出 IllegalArgumentException
+     * 返回值 ParserBuilder - ParserBuilder对象
+     */
+    public func maxInlineNesting(maxInlineNesting: Int): ParserBuilder
+
+    /*
      * 自定义分隔符的开闭判定，默认使用CommonMark侧翼规则；
      * 处理器返回None时保留内置判定结果
      * 参数 DelimiterOpenCloseProcessor - 开闭判定处理器
@@ -1161,7 +1269,7 @@ public interface PostProcessor {
             let given: String = "# heading 1\n\nnot a heading"
             var parser: Parser = Parser.builder().build()
             var document: Node = parser.parse(given)
-            assertEquals("Heading{}", document.getFirstChild()().toString())
+            assertEquals("Heading{}", document.getFirstChild().getOrThrow().toString())
         }
     }
 ```
@@ -1193,12 +1301,6 @@ public abstract class AbstractBlockParser <: BlockParser {
     public open func canContain(childBlock: Block): Bool
 
     /*
-     * 获取Block对象
-     * 返回值 Block - block对象
-     */
-    public open func getBlock(): Block
-
-    /*
      * 添加一行，默认空实现
      * 参数 SourceLine - 行数据
      */
@@ -1214,9 +1316,9 @@ public abstract class AbstractBlockParser <: BlockParser {
     /*
      * 返回此解析器解析的定义，默认返回空列表。
      * 此处返回的定义稍后可通过内联解析过程中的 InlineParserContext.getDefinition 进行访问。
-     * 返回值 ArrayList<LinkReferenceDefinition> - 链接引用定义列表
+     * 返回值 ArrayList<Definition> - 定义列表（链接引用、脚注等）
      */
-    public open func getDefinitions(): ArrayList<LinkReferenceDefinition>
+    public open func getDefinitions(): ArrayList<Definition>
 
     /*
      * 关闭块对象，默认空实现
@@ -1284,9 +1386,9 @@ public interface BlockParser {
     /*
      * 返回此解析器解析的定义。此处返回的定义稍后可通过内联解析过程中的
      * InlineParserContext.getDefinition 进行访问。
-     * 返回值 ArrayList<LinkReferenceDefinition> - 链接引用定义列表
+     * 返回值 ArrayList<Definition> - 定义列表（链接引用、脚注等）
      */
-    func getDefinitions(): ArrayList<LinkReferenceDefinition>
+    func getDefinitions(): ArrayList<Definition>
 
     /*
      * 关闭块对象
@@ -1668,6 +1770,23 @@ public class Scanner {
     public func find(c: Byte): Int
     public func find(matcher: CharMatcher): Int
 
+    /*
+     * 从当前位置向前（含当前位置）查找字节 c，不早于 bound
+     * 参数 Byte - 要查找的字节（可含换行）
+     * 参数 SourcePosition - 包含下界，不能晚于当前位置
+     * 返回值 Int - 向后移动的字符数，未找到返回 -1（停在 bound）
+     * 异常 IllegalArgumentException - bound 晚于当前位置或超出输入范围时抛出
+     */
+    public func findPrev(c: Byte, bound: SourcePosition): Int
+    /*
+     * 从当前位置向前（含当前位置）查找匹配 matcher 的字节，不早于 bound
+     * 参数 CharMatcher - 字节匹配器
+     * 参数 SourcePosition - 包含下界，不能晚于当前位置
+     * 返回值 Int - 向后移动的字符数，未找到返回 -1（停在 bound）
+     * 异常 IllegalArgumentException - bound 晚于当前位置或超出输入范围时抛出
+     */
+    public func findPrev(matcher: CharMatcher, bound: SourcePosition): Int
+
     // 不暴露 Int 索引，因为将来我们可能希望将输入切换为行的 Collection<String>，而不是一个连续的 String。
     public func position(): SourcePosition
 
@@ -1772,7 +1891,7 @@ public class AsciiMatcherBuilder {
 
 ```
 
-内置块解析器工厂（均实现 `BlockParserFactory`，由 `enabledBlockTypes` 控制启用）：`BlockQuoteParserFactory`、`HeadingParserFactory`、`FencedCodeBlockParserFactory`、`HtmlBlockParserFactory`、`ThematicBreakParserFactory`、`ListBlockParserFactory`、`IndentedCodeBlockParserFactory`。此外 `Definitions`（链接引用定义的存取）、`Delimiter`（`DelimiterRun` 的实现类）、`BitSet`（ASCII 位图集合，`set(b: Byte)` 传入非 ASCII 字节时抛出 IllegalArgumentException）、`Characters`（字符工具）等为公共辅助类，一般无需直接使用。
+内置块解析器工厂（均实现 `BlockParserFactory`，由 `enabledBlockTypes` 控制启用）：`BlockQuoteParserFactory`、`HeadingParserFactory`、`FencedCodeBlockParserFactory`、`HtmlBlockParserFactory`、`ThematicBreakParserFactory`、`ListBlockParserFactory`、`IndentedCodeBlockParserFactory`。此外 `Definition` / `Definitions`（各类定义节点的统一存取）、`Delimiter`（`DelimiterRun` 的实现类）、`BitSet`（ASCII 位图集合，`set(b: Byte)` 传入非 ASCII 字节时抛出 IllegalArgumentException）、`Characters`（字符工具）等为公共辅助类，一般无需直接使用。
 
 ##### 2.2.2 示例
 
@@ -1867,6 +1986,12 @@ public interface InlineParserContext {
     func getDelimiterOpenCloseProcessor(): ?DelimiterOpenCloseProcessor
 
     /*
+     * 获取配置的行内嵌套深度上限（默认 100）
+     * 返回值 Int - 最大嵌套深度
+     */
+    func getMaxInlineNesting(): Int
+
+    /*
      * 根据名字获取对应的链接引用
      * 参数 String - 名字
      * 返回值 ?LinkReferenceDefinition - ?LinkReferenceDefinition
@@ -1877,9 +2002,9 @@ public interface InlineParserContext {
      * 根据标签（label）查找类型定义，实现方负责对标签做规范化
      * 参数 String - 定义类型
      * 参数 String - 标签
-     * 返回值 ?LinkReferenceDefinition - ?LinkReferenceDefinition
+     * 返回值 ?Definition - 命中的定义，不存在时返回 None
      */
-    func getDefinition(typ: String, label: String): ?LinkReferenceDefinition
+    func getDefinition(typ: String, label: String): ?Definition
 }
 
 public interface InlineParserFactory {
@@ -2089,13 +2214,16 @@ public interface LinkInfo {
 
     /*
      * 获取第一对方括号内的文本，如 [foo][bar] 中的 foo
+     * 必须在链接处理阶段传入 LinkProcessor.process 的同一个 Scanner 实例调用；
+     * 提取文本不会改变 Scanner 的当前位置
+     * 参数 Scanner - 链接处理器收到的扫描器
      * 返回值 String - 文本
      */
-    func text(): String
+    func text(scanner: Scanner): String
 
     /*
      * 获取标签，行内链接和快捷方式链接返回 None
-     * （快捷方式链接应使用 text() 作为标签）
+     * （快捷方式链接应使用 text(scanner) 作为标签）
      * 返回值 ?String - 标签
      */
     func label(): ?String
@@ -2111,6 +2239,12 @@ public interface LinkInfo {
      * 返回值 ?String - 标题
      */
     func title(): ?String
+
+    /*
+     * 获取闭合文本方括号之后的位置，如 [foo][bar] 中 foo 后的位置
+     * 返回值 SourcePosition - 位置
+     */
+    func afterTextBracket(): SourcePosition
 }
 
 /*
@@ -2270,7 +2404,7 @@ public class DelimiterOpenCloseContext {
             let parser: Parser = Parser.builder().inlineParserFactory(fakeInlineParserFactory()).build()
             let input: String = "**bold** **bold** ~~strikethrough~~"
 
-            assertEquals(parser.parse(input).getFirstChild()().getFirstChild()().toString(), "ThematicBreak{}")
+            assertEquals(parser.parse(input).getFirstChild().getOrThrow().getFirstChild().getOrThrow().toString(), "ThematicBreak{}")
         }
     }
 ```
@@ -2307,7 +2441,7 @@ public class Strikethrough <: CustomNode & Delimited {
     public override func getClosingDelimiter(): ?String
 }
 
-public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension {
+public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
 
     /*
      * 拓展插件
@@ -2331,6 +2465,11 @@ public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension &
      * 参数 TextContentRendererBuilder - TextContentRendererBuilder
      */
     public override func ext(rendererBuilder: TextContentRendererBuilder): Unit
+    /*
+     * 插件拓展
+     * 参数 MarkdownRendererBuilder - MarkdownRendererBuilder
+     */
+    public override func ext(rendererBuilder: MarkdownRendererBuilder): Unit
 }
 ```
 
@@ -2474,7 +2613,7 @@ public class TableHead <: CustomNode {}
 
 public class TableRow <: CustomNode {}
 
-public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension {
+public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
     /*
      * 拓展插件
      * 返回值 Extension - Extension
@@ -2495,6 +2634,11 @@ public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextCo
      * 参数 TextContentRendererBuilder - TextContentRendererBuilder
      */
     public func ext(rendererBuilder: TextContentRendererBuilder): Unit
+    /*
+     * 拓展插件
+     * 参数 MarkdownRendererBuilder - MarkdownRendererBuilder
+     */
+    public func ext(rendererBuilder: MarkdownRendererBuilder): Unit
 }
 ```
 
@@ -2549,7 +2693,7 @@ public class TablesTest <: RenderingTestCase {
 
 前置条件：NA 
 
-场景：将Node树渲染为HTML（HtmlRenderer）或纯文本（TextContentRenderer）
+场景：将Node树渲染为HTML（HtmlRenderer）、纯文本（TextContentRenderer）或 Markdown（MarkdownRenderer）
 
 约束：自定义渲染器通过 nodeRendererFactory 注册，同一节点类型以最先注册的工厂为准（核心渲染最后注册，可被覆盖）；渲染子节点时不要把正在渲染的节点传给 context.render，否则会无限递归
 
@@ -2594,6 +2738,18 @@ public interface NodeRenderer {
      * 参数 Node - Node
      */
     func render(node: Node): Unit
+
+    /*
+     * 根节点渲染之前回调，默认空实现
+     * 参数 Node - 根节点
+     */
+    func beforeRoot(node: Node): Unit
+
+    /*
+     * 根节点渲染之后回调，默认空实现
+     * 参数 Node - 根节点
+     */
+    func afterRoot(node: Node): Unit
 }
 
 public class TextContentRenderer <: Renderer {
@@ -2618,6 +2774,12 @@ public class TextContentRenderer <: Renderer {
     public override func render(node: Node): String
 }
 
+public enum LineBreakRendering {
+    | STRIP              // 去除所有换行，合并为单行
+    | COMPACT            // 块之间单换行（默认）
+    | SEPARATE_BLOCKS    // 非紧凑列表的块之间空行分隔
+}
+
 public class TextContentRendererBuilder {
     /*
      * 构建 TextContentRenderer 对象
@@ -2626,11 +2788,25 @@ public class TextContentRendererBuilder {
     public func build(): TextContentRenderer
 
     /*
-     * 是否忽略换行符 true是忽略
+     * 配置换行渲染模式，默认 LineBreakRendering.COMPACT
+     * 参数 LineBreakRendering - 换行模式
+     * 返回值 TextContentRendererBuilder - TextContentRendererBuilder
+     */
+    public func lineBreakRendering(lineBreakRendering: LineBreakRendering): TextContentRendererBuilder
+
+    /*
+     * 是否忽略换行符：true 对应 STRIP，false 对应 COMPACT
      * 参数 Bool - 是否忽略换行符
      * 返回值 TextContentRendererBuilder - TextContentRendererBuilder
      */
     public func setStripNewlines(stripNewlines: Bool): TextContentRendererBuilder
+
+    /*
+     * setStripNewlines 的别名（对齐上游命名）
+     * 参数 Bool - 是否忽略换行符
+     * 返回值 TextContentRendererBuilder - TextContentRendererBuilder
+     */
+    public func stripNewlines(stripNewlines: Bool): TextContentRendererBuilder
 
     /*
      * 新增一个 TextContentNodeRendererFactory实例对象
@@ -2664,6 +2840,12 @@ public interface TextContentNodeRendererContext {
     func stripNewlines(): Bool
 
     /*
+     * 获取换行渲染模式（默认由 stripNewlines 推导：true→STRIP，false→COMPACT）
+     * 返回值 LineBreakRendering - 换行模式
+     */
+    func lineBreakRendering(): LineBreakRendering
+
+    /*
      * 获取TextContentWriter
      * 返回值 TextContentWriter - TextContentWriter对象
      */
@@ -2681,10 +2863,17 @@ public type TextContentNodeRendererFactory = (context: TextContentNodeRendererCo
 
 public class TextContentWriter {
     /*
-     * 构建TextContentWriter对象
+     * 构建TextContentWriter对象（默认 LineBreakRendering.COMPACT）
      * 参数 StringBuilder - 输出的StringBuilder
      */
     public TextContentWriter(out: StringBuilder)
+
+    /*
+     * 构建TextContentWriter对象并指定换行模式
+     * 参数 StringBuilder - 输出的StringBuilder
+     * 参数 LineBreakRendering - 换行模式
+     */
+    public TextContentWriter(out: StringBuilder, lineBreakRendering: LineBreakRendering)
 
     /*
      * 写入空格 " "（前一个字符为空格或缓冲为空时不写入）
@@ -2697,9 +2886,47 @@ public class TextContentWriter {
     public func colon(): Unit
 
     /*
-     * 写入 "\n"（前一个字符为换行或缓冲为空时不写入）
+     * 写入 "\n" 并重写当前前缀栈
      */
     public func line(): Unit
+
+    /*
+     * 入队一个块分隔符，在下一次写入文本前按换行模式与 tight 状态输出
+     */
+    public func block(): Unit
+
+    /*
+     * 将前缀压入前缀栈，之后每行开头都会写出所有前缀
+     * 参数 String - 前缀原文
+     */
+    public func pushPrefix(prefix: String): Unit
+
+    /*
+     * 写出指定前缀
+     * 参数 String - 前缀原文
+     */
+    public func writePrefix(prefix: String): Unit
+
+    /*
+     * 弹出前缀栈顶元素（空栈时忽略）
+     */
+    public func popPrefix(): Unit
+
+    /*
+     * 压入 tight 状态（tight 块之间不输出空行）
+     * 参数 Bool - 是否 tight
+     */
+    public func pushTight(tight: Bool): Unit
+
+    /*
+     * 弹出 tight 状态栈顶元素（空栈时忽略）
+     */
+    public func popTight(): Unit
+
+    /*
+     * 丢弃已入队的块分隔符
+     */
+    public func resetBlock(): Unit
 
     /*
      * 将文本中的 [\r\n\s]+ 连续空白替换为单个空格后写入
@@ -2712,6 +2939,12 @@ public class TextContentWriter {
      * 参数 String - 文本
      */
     public func write(s: String): Unit
+
+    /*
+     * 写入单个字符
+     * 参数 Rune - 字符
+     */
+    public func write(c: Rune): Unit
 }
 ```
 
@@ -2812,6 +3045,27 @@ public class HtmlRendererBuilder {
     public func percentEncodeUrls(percentEncodeUrls: Bool): HtmlRendererBuilder
 
     /*
+     * 仅含单个段落时是否省略外层 <p> 标签，默认 false
+     * 参数 Bool - 是否省略
+     * 返回值 HtmlRendererBuilder - HtmlRendererBuilder
+     */
+    public func omitSingleParagraphP(omitSingleParagraphP: Bool): HtmlRendererBuilder
+
+    /*
+     * 是否按协议白名单清洗链接/图片 URL，默认 false
+     * 参数 Bool - 是否清洗
+     * 返回值 HtmlRendererBuilder - HtmlRendererBuilder
+     */
+    public func sanitizeUrls(sanitizeUrls: Bool): HtmlRendererBuilder
+
+    /*
+     * 设置 URL 清洗器（sanitizeUrls 为 true 时生效），默认 DefaultUrlSanitizer
+     * 参数 UrlSanitizer - 清洗器
+     * 返回值 HtmlRendererBuilder - HtmlRendererBuilder
+     */
+    public func urlSanitizer(urlSanitizer: UrlSanitizer): HtmlRendererBuilder
+
+    /*
      * 新增属性工厂类
      * 参数 AttributeProviderFactory - AttributeProviderFactory
      * 返回值 HtmlRendererBuilder - HtmlRendererBuilder
@@ -2882,9 +3136,74 @@ public class HtmlWriter {
     public func tag(name: String, attrs: ?HashMap<String, String>, voidElement: Bool): Unit
 
     /*
+     * 新增标签（有序属性，值可为 None 表示无值属性，如 data-footnotes）
+     * 参数 String - 标签名
+     * 参数 ArrayList<(String, ?String)> - 有序属性列表
+     */
+    public func tag(name: String, attrs: ArrayList<(String, ?String)>): Unit
+
+    /*
+     * 新增标签（有序属性，可指定是否自闭合）
+     * 参数 String - 标签名
+     * 参数 ArrayList<(String, ?String)> - 有序属性列表
+     * 参数 Bool - 是否自闭合（为 true 时输出 " /"）
+     */
+    public func tag(name: String, attrs: ArrayList<(String, ?String)>, voidElement: Bool): Unit
+
+    /*
+     * 新增标签（有序可空属性）
+     * 参数 String - 标签名
+     * 参数 Attributes - 有序属性对象
+     */
+    public func tag(name: String, attrs: Attributes): Unit
+
+    /*
+     * 新增标签（有序可空属性，可指定是否自闭合）
+     * 参数 String - 标签名
+     * 参数 Attributes - 有序属性对象
+     * 参数 Bool - 是否自闭合（为 true 时输出 " /"）
+     */
+    public func tag(name: String, attrs: Attributes, voidElement: Bool): Unit
+
+    /*
      * 新增 "\n"（前一个字符为换行或缓冲为空时不写入）
      */
     public func line(): Unit
+}
+
+/**
+ * 有序 HTML 属性集合；None 值表示无值属性，保持插入顺序
+ */
+public class Attributes {
+    public init()
+    public init(values: ArrayList<(String, ?String)>)
+    /*
+     * 设置属性（已存在则原位替换，否则追加到末尾）
+     */
+    public func put(key: String, value: ?String): Unit
+    /*
+     * 按键获取属性值；键不存在与无值属性均返回 None，可用 containsKey 区分
+     */
+    public func get(key: String): ?String
+    /*
+     * 属性键是否存在（含无值属性）
+     */
+    public func containsKey(key: String): Bool
+    public func remove(key: String): Unit
+    public func size(): Int64
+    /*
+     * 按插入顺序返回属性副本
+     */
+    public func entries(): ArrayList<(String, ?String)>
+    public static func fromMap(map: HashMap<String, String>): Attributes
+    /*
+     * 转为 HashMap（无值属性无法表示，会被跳过）
+     */
+    public func toMap(): HashMap<String, String>
+    /*
+     * 将基于 map 的旧式 AttributeProvider 修改合并回本对象
+     */
+    public func applyLegacyMap(map: HashMap<String, String>): Unit
 }
 
 public interface AttributeProvider {
@@ -2895,6 +3214,15 @@ public interface AttributeProvider {
      * 参数 String - 标签名（如 h1、pre、code）
      * 参数 HashMap<String, String> - 属性map（含默认属性，可直接修改）
      */
+    func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit
+}
+
+/*
+ * 支持有序/无值属性的 AttributeProvider 扩展接口；
+ * 渲染器会优先分派到 Attributes 重载，map 重载不应直接调用
+ */
+public interface AttributesAwareAttributeProvider <: AttributeProvider {
+    func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit
     func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit
 }
 
@@ -2921,6 +3249,15 @@ public interface HtmlNodeRendererContext {
     func extendAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): HashMap<String, String>
 
     /*
+     * 拓展自定义的tag属性（有序/无值属性版本）
+     * 参数 Node - 被应用的Node
+     * 参数 String - 标签名
+     * 参数 Attributes - 有序属性对象
+     * 返回值 Attributes - 拓展后的属性对象
+     */
+    func extendAttributes(node: Node, tagName: String, attributes: Attributes): Attributes
+
+    /*
      * 获取HtmlWriter
      * 返回值 HtmlWriter - HtmlWriter
      */
@@ -2944,9 +3281,48 @@ public interface HtmlNodeRendererContext {
      * 返回值 Bool - Bool
      */
     func shouldEscapeHtml(): Bool
+
+    /*
+     * 是否省略单段落 <p> 标签
+     * 返回值 Bool - Bool
+     */
+    func shouldOmitSingleParagraphP(): Bool
+
+    /*
+     * 是否启用 URL 清洗
+     * 返回值 Bool - Bool
+     */
+    func shouldSanitizeUrls(): Bool
+
+    /*
+     * 获取 URL 清洗器（shouldSanitizeUrls 为 true 时生效）
+     * 返回值 UrlSanitizer - 清洗器
+     */
+    func urlSanitizer(): UrlSanitizer
 }
 
 public type HtmlNodeRendererFactory = (context: HtmlNodeRendererContext) -> NodeRenderer
+
+/**
+ * URL 清洗器接口：按协议白名单过滤链接与图片 URL，防止 javascript: 等 XSS
+ */
+public interface UrlSanitizer {
+    func sanitizeLinkUrl(url: String): String
+    func sanitizeImageUrl(url: String): String
+}
+
+/**
+ * 默认 URL 清洗器：允许 http、https、mailto、data，以及相对 URL
+ */
+public class DefaultUrlSanitizer <: UrlSanitizer {
+    public init()
+    /*
+     * 自定义允许的协议集合（按传入原样保存，URL 协议匹配前会转为小写）
+     */
+    public init(protocols: Collection<String>)
+    public func sanitizeLinkUrl(url: String): String
+    public func sanitizeImageUrl(url: String): String
+}
 ```
 
 ##### 3.2.2 示例
@@ -2973,5 +3349,287 @@ public type HtmlNodeRendererFactory = (context: HtmlNodeRendererContext) -> Node
             assertEquals("<p>paragraph with <span id='foo' class=\"bar\">inline &amp; html</span></p>\n", rendered)
         }
     }
+```
+
+#### 3.3 MarkdownRender
+
+##### 3.3.1 主要接口
+
+```cangjie
+public class MarkdownRenderer <: Renderer {
+    /*
+     * 构建 MarkdownRendererBuilder 对象
+     * 返回值 MarkdownRendererBuilder - MarkdownRendererBuilder
+     */
+    public static func builder(): MarkdownRendererBuilder
+
+    /*
+     * 渲染 node 追加到 StringBuilder 中
+     * 参数 Node - Node
+     * 参数 StringBuilder - StringBuilder 文本
+     */
+    public override func render(node: Node, output: StringBuilder): Unit
+
+    /*
+     * 渲染 node
+     * 参数 Node - Node
+     * 返回值 String - 渲染完成的 Markdown 文本
+     */
+    public override func render(node: Node): String
+}
+
+public class MarkdownRendererBuilder {
+    /*
+     * 构建 MarkdownRenderer 对象
+     * 返回值 MarkdownRenderer - MarkdownRenderer
+     */
+    public func build(): MarkdownRenderer
+
+    /*
+     * 设置行分隔符，默认 "\n"
+     * 参数 String - 行分隔符
+     * 返回值 MarkdownRendererBuilder - MarkdownRendererBuilder
+     */
+    public func lineSeparator(lineSeparator: String): MarkdownRendererBuilder
+
+    /*
+     * 注册节点渲染器工厂（同一节点类型以最先注册的工厂为准，核心渲染最后注册）
+     * 参数 MarkdownNodeRendererFactory - 工厂
+     * 返回值 MarkdownRendererBuilder - MarkdownRendererBuilder
+     */
+    public func nodeRendererFactory(nodeRendererFactory: MarkdownNodeRendererFactory): MarkdownRendererBuilder
+
+    /*
+     * 应用扩展插件（例如 TablesExtension、AlertsExtension、FootnotesExtension）
+     * 参数 Iterable<Extension> - 扩展列表
+     * 返回值 MarkdownRendererBuilder - MarkdownRendererBuilder
+     */
+    public func extensions(extensions: Iterable<Extension>): MarkdownRendererBuilder
+}
+
+public interface MarkdownRendererExtension <: Extension {
+    func ext(rendererBuilder: MarkdownRendererBuilder): Unit
+}
+
+public interface MarkdownNodeRendererFactory {
+    /*
+     * 创建节点渲染器
+     * 参数 MarkdownNodeRendererContext - 渲染上下文
+     * 返回值 NodeRenderer - 节点渲染器
+     */
+    func create(context: MarkdownNodeRendererContext): NodeRenderer
+
+    /*
+     * 需要额外在普通文本中转义的 ASCII 特殊字符集合
+     * 返回值 Set<Byte> - 特殊字符集合
+     */
+    func getSpecialCharacters(): Set<Byte>
+}
+
+public interface MarkdownNodeRendererContext {
+    /*
+     * 获取 MarkdownWriter
+     * 返回值 MarkdownWriter - 写入器
+     */
+    func getWriter(): MarkdownWriter
+
+    /*
+     * 使用已配置的渲染器渲染指定节点及其子节点
+     * 参数 Node - Node
+     */
+    func render(node: Node): Unit
+
+    /*
+     * 获取额外需要转义的 ASCII 特殊字符集合
+     * 返回值 Set<Byte> - 特殊字符集合
+     */
+    func getSpecialCharacters(): Set<Byte>
+}
+
+public class MarkdownWriter {
+    /*
+     * 构建 MarkdownWriter 对象（行分隔符默认 "\n"）
+     * 参数 StringBuilder - 输出缓冲
+     */
+    public MarkdownWriter(out: StringBuilder)
+
+    /*
+     * 构建 MarkdownWriter 对象并指定行分隔符
+     * 参数 StringBuilder - 输出缓冲
+     * 参数 String - 行分隔符
+     */
+    public MarkdownWriter(out: StringBuilder, lineSeparator: String)
+
+    /*
+     * 写入原始文本（不转义，受 pushRawEscape 影响）
+     * 参数 String - 文本
+     */
+    public func raw(s: String): Unit
+
+    /*
+     * 写入原始字符（不转义，受 pushRawEscape 影响）
+     * 参数 Rune - 字符
+     */
+    public func raw(c: Rune): Unit
+
+    /*
+     * 写入文本并按 escape 指定的字符集转义
+     * 参数 String - 文本
+     * 参数 ?CharMatcher - 转义字符匹配器
+     */
+    public func text(s: String, escape: ?CharMatcher): Unit
+
+    /*
+     * 写入行分隔符并重写前缀栈
+     */
+    public func line(): Unit
+
+    /*
+     * 入队一个块分隔符，在下一次写入文本前按 tight 状态输出
+     */
+    public func block(): Unit
+
+    /*
+     * 将前缀压入前缀栈，之后每行开头都会写出所有前缀
+     * 参数 String - 前缀原文
+     */
+    public func pushPrefix(prefix: String): Unit
+
+    /*
+     * 写出指定前缀
+     * 参数 String - 前缀原文
+     */
+    public func writePrefix(prefix: String): Unit
+
+    /*
+     * 弹出前缀栈顶元素（空栈时忽略）
+     */
+    public func popPrefix(): Unit
+
+    /*
+     * 压入 tight 状态（tight 块之间不输出空行）
+     * 参数 Bool - 是否 tight
+     */
+    public func pushTight(tight: Bool): Unit
+
+    /*
+     * 弹出 tight 状态栈顶元素（空栈时忽略）
+     */
+    public func popTight(): Unit
+
+    /*
+     * 压入原始转义匹配器（对 raw 与 text 都生效）
+     * 参数 CharMatcher - 转义匹配器
+     */
+    public func pushRawEscape(rawEscape: CharMatcher): Unit
+
+    /*
+     * 弹出原始转义匹配器（空栈时忽略）
+     */
+    public func popRawEscape(): Unit
+
+    /*
+     * 获取最后写入的 UTF-8 字节（未写入时为 0）；仅用于 ASCII 标记比较，不可当作通用“最后字符”
+     * 返回值 Byte - 最后字节
+     */
+    public func getLastChar(): Byte
+
+    /*
+     * 是否处于行首（不计前缀）
+     * 返回值 Bool - 是否行首
+     */
+    public func isAtLineStart(): Bool
+}
+```
+
+##### 3.3.2 示例
+
+```cangjie
+import commonmark4cj.commonmark.*
+import std.unittest.*
+import std.unittest.testmacro.*
+
+@Test
+public class MarkdownRenderDocTest {
+    @TestCase
+    func render_test(): Unit {
+        let document = Parser.builder().build().parse("# Title\n\n- item")
+        let rendered = MarkdownRenderer.builder().build().render(document)
+        assertEquals("# Title\n\n- item", rendered)
+    }
+}
+```
+
+### 4 扩展插件
+
+扩展插件均实现 `Extension` 及其对应的 `ParserExtension` / `HtmlRendererExtension` / `TextContentRendererExtension` / `MarkdownRendererExtension`，通过 `Parser.builder().extensions(...)` 与渲染器的 `extensions(...)` 同时配置解析器与渲染器。
+
+#### 4.1 扩展清单
+
+| 包名 | 入口类 | 节点 / 能力 | 支持渲染器 |
+| --- | --- | --- | --- |
+| `commonmark4cj.table` | `TablesExtension` | `TableBlock`、`TableHead`、`TableBody`、`TableRow`、`TableCell` | HTML / TextContent / Markdown |
+| `commonmark4cj.strikethrough` | `StrikethroughExtension` | `Strikethrough`（`~~text~~`） | HTML / TextContent / Markdown |
+| `commonmark4cj.ins` | `InsExtension` | `Ins`（`++text++`） | HTML / TextContent / Markdown |
+| `commonmark4cj.headinganchor` | `HeadingAnchorExtension` | 标题 `id` 属性（`HeadingAnchorExtension.builder()`） | HTML |
+| `commonmark4cj.imageattributes` | `ImageAttributesExtension` | `ImageAttributes`（`![](url){width=.. height=..}`） | HTML |
+| `commonmark4cj.tasklistitems` | `TaskListItemsExtension` | `TaskListItemMarker`（`- [ ]` / `- [x]`） | HTML / Markdown |
+| `commonmark4cj.yamlfrontmatter` | `YamlFrontMatterExtension` | `YamlFrontMatterBlock`、`YamlFrontMatterVisitor` | Markdown |
+| `commonmark4cj.autolink` | `AutolinkExtension` | 裸 URL / WWW / 邮箱自动链接（`AutolinkExtension.builder().linkTypes(...)`） | — |
+| `commonmark4cj.alerts` | `AlertsExtension` | `Alert`、`AlertTitle`（`> [!NOTE]` 等） | HTML / TextContent / Markdown |
+| `commonmark4cj.footnotes` | `FootnotesExtension` | `FootnoteDefinition`、`FootnoteReference`、`InlineFootnote` | HTML / Markdown |
+| `commonmark4cj.github` | `GitHubExtensions` | 组合预设 | HTML / TextContent / Markdown |
+
+可配置插件入口：
+
+- `AutolinkExtension.builder().linkTypes(...)`：`AutolinkType` 支持 `URL` / `WWW` / `EMAIL`；
+- `AlertsExtension.builder()`：`setAllowedTypes`、`addCustomType`、`allowCustomTitles`、`allowNestedAlerts`；
+- `FootnotesExtension.builder().inlineFootnotes(true)`：启用 `^[inline]` 行内脚注；
+- `HeadingAnchorExtension.builder()`：`defaultId`、`idPrefix`、`idSuffix`，也可通过 `IdGenerator.builder()` 自定义生成规则；
+- `YamlFrontMatterExtension.createWithParser(factory)`：替换默认 `YamlSubsetParserFactory`（内置 `RawContentParserFactory` 可选）。
+
+#### 4.2 GitHub 扩展预设
+
+##### 4.2.1 主要接口
+
+```cangjie
+public class GitHubExtensions {
+    /*
+     * 使用默认配置创建 GitHub 风格扩展列表，固定顺序为：
+     * Autolink、Footnotes、Alerts、Strikethrough、Tables、TaskListItems
+     * 返回值 ArrayList<Extension> - 扩展列表（每次调用返回新列表）
+     */
+    public static func create(): ArrayList<Extension>
+}
+```
+
+##### 4.2.2 示例
+
+```cangjie
+import commonmark4cj.commonmark.*
+import commonmark4cj.github.*
+
+main(): Int64 {
+    let extensions = GitHubExtensions.create()
+    let parser = Parser.builder().extensions(extensions).build()
+    let htmlRenderer = HtmlRenderer.builder().extensions(extensions).build()
+    let markdownRenderer = MarkdownRenderer.builder().extensions(extensions).build()
+
+    let document = parser.parse("""
+| column |
+| ------ |
+| ~~old~~ |
+
+- [x] See https://example.com
+
+> [!NOTE]
+> See the note[^one].
+
+[^one]: A footnote.""")
+
+    println(htmlRenderer.render(document))
+    println(markdownRenderer.render(document))
+    return 0
+}
 ```
 

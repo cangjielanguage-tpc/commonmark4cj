@@ -3,9 +3,9 @@
         "Name": " commonmark-java",
         "License": " BSD-2-Clause ",
         "License File": " LICENSE ",
-        "Owner": "commonmark"
+        "Owner": "commonmark",
         "Upstream URL": "https://github.com/commonmark/commonmark-java",
-        "Version Number": " 0.25.1 ",
+        "Version Number": " 0.33.0 ",
         "Description": "Parsing and rendering Markdown text according to the CommonMark specification (and some extensions)."
     }
 ]
