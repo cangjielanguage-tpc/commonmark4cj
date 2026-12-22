@@ -256,7 +256,7 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
         visitChildren(bulletList)
         textContent.popTight()
         textContent.block()
-        listHolder = listHolder().getParent()
+        listHolder = listHolder.getOrThrow().getParent()
     }
 
     public override func visit(code: Code): Unit {
@@ -360,7 +360,7 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
         visitChildren(orderedList)
         textContent.popTight()
         textContent.block()
-        listHolder = listHolder().getParent()
+        listHolder = listHolder.getOrThrow().getParent()
     }
 
     public override func visit(paragraph: Paragraph): Unit {
@@ -421,7 +421,7 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
     private func writeLink(node: Node, title: ?String, destination: ?String): Unit {
         let hasChild: Bool = node.getFirstChild().isSome()
         let hasTitle: Bool = title.isSome() && title != destination
-        let hasDestination: Bool = destination.isSome() && destination() != EMPTY_STRING
+        let hasDestination: Bool = destination.isSome() && destination.getOrThrow() != EMPTY_STRING
 
         if (hasChild) {
             textContent.write("\"")
@@ -434,7 +434,7 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
         }
 
         if (hasTitle) {
-            textContent.write(title())
+            textContent.write(title.getOrThrow())
             if (hasDestination) {
                 textContent.colon()
                 textContent.whitespace()
@@ -442,7 +442,7 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
         }
 
         if (hasDestination) {
-            textContent.write(destination())
+            textContent.write(destination.getOrThrow())
         }
 
         if (hasChild && (hasTitle || hasDestination)) {

@@ -9,12 +9,6 @@ internal import std.io.*
 internal import std.regex.*
 internal import std.unicode.*
 
-extend<T> Option<T> {
-    operator func ()(): T {
-        this.getOrThrow()
-    }
-}
-
 let NULL_CHAR: Rune = '\u{0}'
 let EMPTY_STRING: String = ""
 let EMPTY_MAP: HashMap<String, String> = HashMap()

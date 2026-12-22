@@ -82,7 +82,7 @@ class StaggeredDelimiterProcessor <: DelimiterProcessor {
                 return p
             }
         }
-        return processors.firstNode().value
+        return processors.firstNode.getOrThrow().value
     }
 
     public override func process(openingRun: DelimiterRun, closingRun: DelimiterRun): Int {
