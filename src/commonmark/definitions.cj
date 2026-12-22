@@ -32,14 +32,9 @@ public class Definitions {
         return defs.get(key(typ, label))
     }
 
-    // 链接引用标签需要按 CommonMark 规则做大小写与空白规范化；
-    // 其他定义类型（如未来的脚注）先保持原始标签。
+    // 所有定义类型（链接引用、脚注等）的标签都按 CommonMark 规则做大小写与空白规范化，
+    // 与上游 DefinitionMap 的 putIfAbsent/get 行为一致。
     private func key(typ: String, label: String): String {
-        let normalized: String = if (typ == LinkReferenceDefinitionType) {
-            Escaping.normalizeLabelContent(label)
-        } else {
-            label
-        }
-        return typ + normalized
+        return typ + Escaping.normalizeLabelContent(label)
     }
 }
