@@ -442,7 +442,7 @@ class FencedCodeBlockParser <: AbstractBlockParser {
 
     public func closeBlock(): Unit {
         // first line becomes info string
-        block.setInfo(Escaping.unescapeString(firstLine().trimAscii()))
+        block.setInfo(Escaping.unescapeString(firstLine.getOrThrow().trimAscii()))
         block.setLiteral(otherLines.toString())
     }
 
@@ -1111,7 +1111,7 @@ public class LinkReferenceDefinitionParser {
         } else {
             None
         }
-        let definition = LinkReferenceDefinition(label().toString(), d, t)
+        let definition = LinkReferenceDefinition(label.getOrThrow().toString(), d, t)
         definition.setSourceSpans(sourceSpans[0..referenceSourceSpanCount])
         sourceSpans.remove(0..referenceSourceSpanCount)
         referenceSourceSpanCount = 0

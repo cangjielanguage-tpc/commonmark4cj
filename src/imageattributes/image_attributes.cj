@@ -74,11 +74,11 @@ class ImageAttributesDelimiterProcessor <: DelimiterProcessor {
         if (previous.isNone()) {
             return 0
         }
-        let previousNode = previous()
+        let previousNode = previous.getOrThrow()
         if (!(previousNode is Image)) {
             return 0
         }
-        let nodeToStyle = (previousNode as Image)()
+        let nodeToStyle = (previousNode as Image).getOrThrow()
 
         let toUnlink = ArrayList<Node>()
         let content = StringBuilder()
@@ -101,7 +101,7 @@ class ImageAttributesDelimiterProcessor <: DelimiterProcessor {
             if (parts.isNone()) {
                 return 0
             }
-            let (name, value) = parts()
+            let (name, value) = parts.getOrThrow()
             if (SUPPORTED_ATTRIBUTES.contains(name.toLower())) {
                 attributes.put(name, value)
             } else {

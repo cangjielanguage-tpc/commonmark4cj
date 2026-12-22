@@ -683,7 +683,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
                 }))
             let openerBottom: ?Delimiter = openersBottom.get(searchKey)
 
-            let openingDelimiterChar: Rune = delimiterProcessor().getOpeningCharacter()
+            let openingDelimiterChar: Rune = delimiterProcessor.getOrThrow().getOpeningCharacter()
 
             // Found delimiter closer. Now look back for first matching opener.
             var usedDelims: Int64 = 0
@@ -712,7 +712,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
                     }
                 }
                 if (opener.canOpen() && opener.delimiterChar == openingDelimiterChar) {
-                    usedDelims = delimiterProcessor().process(opener, closer)
+                    usedDelims = delimiterProcessor.getOrThrow().process(opener, closer)
                     if (usedDelims > 0) {
                         openerFound = true
                         matchDepth = contentDepth + 1
@@ -772,7 +772,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
 
         // remove all delimiters
         while (lastDelimiter.isSome() && lastDelimiter != stackBottom) {
-            removeDelimiterKeepNode(lastDelimiter())
+            removeDelimiterKeepNode(lastDelimiter.getOrThrow())
         }
     }
 

@@ -446,7 +446,7 @@ public class MarkdownWriter {
     }
 
     private func needsEscaping(c: Byte, escape: ?CharMatcher): Bool {
-        return (escape.isSome() && escape().matches(c)) || rawNeedsEscaping(c)
+        return (escape.isSome() && escape.getOrThrow().matches(c)) || rawNeedsEscaping(c)
     }
 
     private func rawNeedsEscaping(c: Byte): Bool {
@@ -672,7 +672,7 @@ class CoreMarkdownNodeRenderer <: AbstractVisitor & NodeRenderer {
         writer.pushTight(bulletList.isTight())
         listHolder = MarkdownBulletListHolder(listHolder, bulletList)
         visitChildren(bulletList)
-        listHolder = listHolder().getParent()
+        listHolder = listHolder.getOrThrow().getParent()
         writer.popTight()
         writer.block()
     }
@@ -681,7 +681,7 @@ class CoreMarkdownNodeRenderer <: AbstractVisitor & NodeRenderer {
         writer.pushTight(orderedList.isTight())
         listHolder = MarkdownOrderedListHolder(listHolder, orderedList)
         visitChildren(orderedList)
-        listHolder = listHolder().getParent()
+        listHolder = listHolder.getOrThrow().getParent()
         writer.popTight()
         writer.block()
     }

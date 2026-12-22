@@ -477,8 +477,8 @@ public class HtmlWriter {
     public func tag(name: String, attrs: ?HashMap<String, String>, voidElement: Bool): Unit {
         append("<")
         append(name)
-        if (attrs.isSome() && attrs().size > 0) {
-            for ((k, v) in attrs()) {
+        if (attrs.isSome() && attrs.getOrThrow().size > 0) {
+            for ((k, v) in attrs.getOrThrow()) {
                 append(" ")
                 append(Escaping.escapeHtml(k))
                 append("=\"")
