@@ -89,9 +89,18 @@ public class Escaping {
     }
 
     public static func normalizeLabelContent(input: String): String {
-        // 对齐 commonmark-java：先 toLowerCase(Locale.ROOT) 再 toUpperCase(Locale.ROOT)，
-        // 以便将 U+1E9E（ẞ）折叠为 "SS"；随后把 [ \t\r\n]+ 折叠为单个空格。
-        let caseFolded: String = input.trimAscii().toLower().toUpper()
+        // 对齐 commonmark-java：先按 Java String.trim() 剥除首尾所有 <= U+0020 的字符，
+        // 再 toLowerCase(Locale.ROOT) 再 toUpperCase(Locale.ROOT)，以便将 U+1E9E（ẞ）折叠为 "SS"；
+        // 随后把 [ \t\r\n]+ 折叠为单个空格。
+        var start = 0
+        var end = input.size
+        while (start < end && input[start] <= b' ') {
+            start++
+        }
+        while (end > start && input[end - 1] <= b' ') {
+            end--
+        }
+        let caseFolded: String = input[start..end].toLower().toUpper()
         let sb = StringBuilder()
         var inWhitespace = false
         for (r in caseFolded.toRuneArray()) {
