@@ -1,3 +1,8 @@
+## v1.3.0
+- 对标 commonmark-java 0.33.0 补齐扩展插件：`ins`、`heading-anchor`、`image-attributes`、`task-list-items`、`yaml-front-matter`、`autolink`、`gfm-alerts`、`footnotes`
+- 新增 `commonmark4cj.github` 扩展预设：`GitHubExtensions.create()` 按固定顺序组合自动链接、脚注、告警块、删除线、表格与任务列表
+- 各插件提供与上游对齐的 HTML / TextContent / Markdown 渲染能力（按上游支持范围）
+
 ## v1.2.0
 - 升级 core 模块，对标 commonmark-java 0.33.0（新增 MarkdownRenderer、UrlSanitizer 等）
 - CommonMark spec 升级至 0.31.2
