@@ -858,7 +858,7 @@ public enum State <: Equatable<State> & ToString {
     }
 
     public func toString(): String {
-       return match (this) {
+        return match (this) {
             case START_DEFINITION => "START_DEFINITION"
             case LABEL => "LABEL"
             case DESTINATION => "DESTINATION"

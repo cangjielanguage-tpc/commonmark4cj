@@ -1,5 +1,13 @@
 package commonmark4cj.table
 
+func renderChildren(parent: Node, render: (Node) -> Unit): Unit {
+    var node: ?Node = parent.getFirstChild()
+    while (let Some(v) <- node) {
+        node = v.getNext()
+        render(v)
+    }
+}
+
 let TableBlockType: NodeType = "TableBlock"
 let TableBodyType: NodeType = "TableBody"
 let TableCellType: NodeType = "TableCell"
@@ -81,7 +89,7 @@ public class TableCell <: CustomNode {
         this.width = width
     }
 
-    public override func toStringAttributes(): String {
+    protected override func toStringAttributes(): String {
         return "alignment:${alignment}, width:${width}"
     }
     public override func getNodeType(): NodeType {
@@ -136,8 +144,7 @@ public class TableRow <: CustomNode {
     }
 }
 
-public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension &
-    MarkdownRendererExtension {
+public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
     private init() {
     }
 
@@ -183,13 +190,13 @@ class TableMarkdownNodeRenderer <: TableNodeRenderer {
     protected func renderBlock(tableBlock: TableBlock): Unit {
         columns.clear()
         writer.pushTight(true)
-        renderChildren(tableBlock)
+        renderChildren(tableBlock, {v: Node => context.render(v)})
         writer.popTight()
         writer.block()
     }
 
     protected func renderHead(tableHead: TableHead): Unit {
-        renderChildren(tableHead)
+        renderChildren(tableHead, {v: Node => context.render(v)})
 
         // The header row is followed by the column alignments.
         for (alignment in columns) {
@@ -209,11 +216,11 @@ class TableMarkdownNodeRenderer <: TableNodeRenderer {
     }
 
     protected func renderBody(tableBody: TableBody): Unit {
-        renderChildren(tableBody)
+        renderChildren(tableBody, {v: Node => context.render(v)})
     }
 
     protected func renderRow(tableRow: TableRow): Unit {
-        renderChildren(tableRow)
+        renderChildren(tableRow, {v: Node => context.render(v)})
         writer.raw("|")
         writer.block()
     }
@@ -226,16 +233,8 @@ class TableMarkdownNodeRenderer <: TableNodeRenderer {
         }
         writer.raw("|")
         writer.pushRawEscape(pipe)
-        renderChildren(tableCell)
+        renderChildren(tableCell, {v: Node => context.render(v)})
         writer.popRawEscape()
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
-        }
     }
 }
 
@@ -261,7 +260,7 @@ class TableHtmlNodeRenderer <: TableNodeRenderer {
     protected func renderBlock(tableBlock: TableBlock): Unit {
         htmlWriter.line()
         htmlWriter.tag("table", getAttributes(tableBlock, "table"))
-        renderChildren(tableBlock)
+        renderChildren(tableBlock, {v: Node => context.render(v)})
         htmlWriter.tag("/table")
         htmlWriter.line()
     }
@@ -269,7 +268,7 @@ class TableHtmlNodeRenderer <: TableNodeRenderer {
     protected func renderHead(tableHead: TableHead): Unit {
         htmlWriter.line()
         htmlWriter.tag("thead", getAttributes(tableHead, "thead"))
-        renderChildren(tableHead)
+        renderChildren(tableHead, {v: Node => context.render(v)})
         htmlWriter.tag("/thead")
         htmlWriter.line()
     }
@@ -277,7 +276,7 @@ class TableHtmlNodeRenderer <: TableNodeRenderer {
     protected func renderBody(tableBody: TableBody): Unit {
         htmlWriter.line()
         htmlWriter.tag("tbody", getAttributes(tableBody, "tbody"))
-        renderChildren(tableBody)
+        renderChildren(tableBody, {v: Node => context.render(v)})
         htmlWriter.tag("/tbody")
         htmlWriter.line()
     }
@@ -285,7 +284,7 @@ class TableHtmlNodeRenderer <: TableNodeRenderer {
     protected func renderRow(tableRow: TableRow): Unit {
         htmlWriter.line()
         htmlWriter.tag("tr", getAttributes(tableRow, "tr"))
-        renderChildren(tableRow)
+        renderChildren(tableRow, {v: Node => context.render(v)})
         htmlWriter.tag("/tr")
         htmlWriter.line()
     }
@@ -297,7 +296,7 @@ class TableHtmlNodeRenderer <: TableNodeRenderer {
         }
         htmlWriter.line()
         htmlWriter.tag(tagName, getCellAttributes(tableCell, tagName))
-        renderChildren(tableCell)
+        renderChildren(tableCell, {v: Node => context.render(v)})
         htmlWriter.tag("/" + tagName)
         htmlWriter.line()
     }
@@ -321,15 +320,6 @@ class TableHtmlNodeRenderer <: TableNodeRenderer {
             case RIGHT => return "right"
         }
     }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            var next: ?Node = v.getNext()
-            context.render(node.getOrThrow())
-            node = next
-        }
-    }
 }
 
 class TableTextContentNodeRenderer <: TableNodeRenderer {
@@ -344,38 +334,30 @@ class TableTextContentNodeRenderer <: TableNodeRenderer {
     protected func renderBlock(tableBlock: TableBlock): Unit {
         // Render rows tight
         textContentWriter.pushTight(true)
-        renderChildren(tableBlock)
+        renderChildren(tableBlock, {v: Node => context.render(v)})
         textContentWriter.popTight()
         textContentWriter.block()
     }
 
     protected func renderHead(tableHead: TableHead): Unit {
-        renderChildren(tableHead)
+        renderChildren(tableHead, {v: Node => context.render(v)})
     }
 
     protected func renderBody(tableBody: TableBody): Unit {
-        renderChildren(tableBody)
+        renderChildren(tableBody, {v: Node => context.render(v)})
     }
 
     protected func renderRow(tableRow: TableRow): Unit {
-        renderChildren(tableRow)
+        renderChildren(tableRow, {v: Node => context.render(v)})
         textContentWriter.block()
     }
 
     protected func renderCell(tableCell: TableCell): Unit {
-        renderChildren(tableCell)
+        renderChildren(tableCell, {v: Node => context.render(v)})
         // For the last cell in row, don't render the delimiter
         if (tableCell.getNext().isSome()) {
             textContentWriter.write("|")
             textContentWriter.whitespace()
-        }
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
         }
     }
 }

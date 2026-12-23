@@ -37,16 +37,14 @@ public class FootnotesExtension <: ParserExtension & HtmlRendererExtension & Mar
     }
 
     public override func ext(parserBuilder: ParserBuilder): Unit {
-        parserBuilder
-            .customBlockParserFactory(FootnoteBlockParserFactory())
-            .linkProcessor(FootnoteLinkProcessor())
+        parserBuilder.customBlockParserFactory(FootnoteBlockParserFactory()).linkProcessor(FootnoteLinkProcessor())
         if (inlineFootnotes) {
             parserBuilder.linkMarker(r'^')
         }
     }
 
     public override func ext(rendererBuilder: HtmlRendererBuilder): Unit {
-        rendererBuilder.nodeRendererFactory({ context => FootnoteHtmlNodeRenderer(context) })
+        rendererBuilder.nodeRendererFactory({context => FootnoteHtmlNodeRenderer(context)})
     }
 
     public override func ext(rendererBuilder: MarkdownRendererBuilder): Unit {

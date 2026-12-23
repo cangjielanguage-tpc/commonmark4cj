@@ -88,8 +88,7 @@ class StrikethroughDelimiterProcessor <: DelimiterProcessor {
     }
 }
 
-public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension &
-    MarkdownRendererExtension {
+public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
     private init() {}
 
     public static func create(): Extension {

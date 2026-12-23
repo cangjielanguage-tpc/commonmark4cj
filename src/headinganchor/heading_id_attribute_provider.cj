@@ -4,18 +4,14 @@ class HeadingIdAttributeProvider <: AttributeProvider {
     private let idGenerator: IdGenerator
 
     private init(defaultId: String, prefix: String, suffix: String) {
-        idGenerator = IdGenerator.builder()
-            .defaultId(defaultId)
-            .prefix(prefix)
-            .suffix(suffix)
-            .build()
+        idGenerator = IdGenerator.builder().defaultId(defaultId).prefix(prefix).suffix(suffix).build()
     }
 
     public static func create(defaultId: String, prefix: String, suffix: String): HeadingIdAttributeProvider {
         return HeadingIdAttributeProvider(defaultId, prefix, suffix)
     }
 
-    public func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit {
+    public func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit { // cjlint-ignore !G.FUN.02 接口方法签名要求
         if (let heading: Heading <- node) {
             let wordList = ArrayList<String>()
             heading.accept(WordsVisitor(wordList))

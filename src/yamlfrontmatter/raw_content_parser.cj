@@ -8,12 +8,12 @@ public class RawContentParser <: FrontMatterParser {
 
     public init() {}
 
-    public func onNextLine(block: YamlFrontMatterBlock, line: SourceLine): Unit {
+    public func onNextLine(block: YamlFrontMatterBlock, line: SourceLine): Unit { // cjlint-ignore !G.FUN.02 接口方法签名要求
         content.append(line.getContent())
         content.append("\n")
     }
 
-    public func onEndingSeparator(block: YamlFrontMatterBlock, separator: SourceLine): SeparatorRole {
+    public func onEndingSeparator(block: YamlFrontMatterBlock, separator: SourceLine): SeparatorRole { // cjlint-ignore !G.FUN.02 接口方法签名要求
         block.appendChild(YamlFrontMatterRawContent(content.toString()))
         return SeparatorRole.BLOCK_END
     }

@@ -275,7 +275,7 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
         textContent.block()
     }
 
-    public override func visit(hardLineBreak: HardLineBreak): Unit {
+    public override func visit(hardLineBreak: HardLineBreak): Unit { // cjlint-ignore !G.FUN.02 访问者接口签名要求
         if (stripNewlines()) {
             textContent.whitespace()
         } else {
@@ -292,7 +292,7 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
         }
     }
 
-    public override func visit(thematicBreak: ThematicBreak): Unit {
+    public override func visit(thematicBreak: ThematicBreak): Unit { // cjlint-ignore !G.FUN.02 访问者接口签名要求
         if (!stripNewlines()) {
             textContent.write("***")
         }
@@ -368,7 +368,7 @@ class CoreTextContentNodeRenderer <: AbstractVisitor & NodeRenderer {
         textContent.block()
     }
 
-    public override func visit(softLineBreak: SoftLineBreak): Unit {
+    public override func visit(softLineBreak: SoftLineBreak): Unit { // cjlint-ignore !G.FUN.02 访问者接口签名要求
         if (stripNewlines()) {
             textContent.whitespace()
         } else {
@@ -535,11 +535,12 @@ public class TextContentWriter {
         blockSeparator = match (lineBreakRendering) {
             case LineBreakRendering.STRIP => " "
             case LineBreakRendering.COMPACT => "\n"
-            case LineBreakRendering.SEPARATE_BLOCKS => if (isTight()) {
-                "\n"
-            } else {
-                "\n\n"
-            }
+            case LineBreakRendering.SEPARATE_BLOCKS =>
+                if (isTight()) {
+                    "\n"
+                } else {
+                    "\n\n"
+                }
         }
     }
 

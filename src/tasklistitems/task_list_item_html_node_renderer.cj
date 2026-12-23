@@ -1,5 +1,13 @@
 package commonmark4cj.tasklistitems
 
+func renderChildren(parent: Node, render: (Node) -> Unit): Unit {
+    var node: ?Node = parent.getFirstChild()
+    while (let Some(v) <- node) {
+        node = v.getNext()
+        render(v)
+    }
+}
+
 class TaskListItemMarkdownNodeRenderer <: NodeRenderer {
     private let context: MarkdownNodeRendererContext
     private let writer: MarkdownWriter
@@ -15,17 +23,13 @@ class TaskListItemMarkdownNodeRenderer <: NodeRenderer {
 
     public override func render(node: Node): Unit {
         if (let marker: TaskListItemMarker <- node) {
-            let checkboxFill = if (marker.isChecked()) { "x" } else { " " }
+            let checkboxFill = if (marker.isChecked()) {
+                "x"
+            } else {
+                " "
+            }
             writer.raw("[" + checkboxFill + "] ")
-            renderChildren(node)
-        }
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
+            renderChildren(node, {v: Node => context.render(v)})
         }
     }
 }
@@ -64,15 +68,7 @@ class TaskListItemHtmlNodeRenderer <: NodeRenderer {
             html.tag("input", context.extendAttributes(node, "input", attributes))
             // Add a space after the input tag (as the next text node has been trimmed)
             html.text(" ")
-            renderChildren(node)
-        }
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
+            renderChildren(node, {v: Node => context.render(v)})
         }
     }
 }

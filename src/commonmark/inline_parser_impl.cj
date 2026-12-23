@@ -54,12 +54,11 @@ class InlineParserImpl <: InlineParser & InlineParserState {
             for (factory in inlineContentParserFactories) {
                 var parser = factory.create()
                 for (c in factory.getTriggerCharacters()) {
-                    let arr = inlineParsers.get(c) ??
-                        {
+                    let arr = inlineParsers.get(c) ?? {
                         =>
-                        let arr = ArrayList<(InlineContentParserFactory, InlineContentParser)>()
-                        inlineParsers.add(c, arr)
-                        arr
+                            let arr = ArrayList<(InlineContentParserFactory, InlineContentParser)>()
+                            inlineParsers.add(c, arr)
+                            arr
                     }()
                     arr.add((factory, parser))
                 }
@@ -143,10 +142,10 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         }
         let c: Rune = scanner.peekRune()
 
-        let inlineParsers = this.inlineParsers.get(c)
-        if (let Some(inlineParsers) <- inlineParsers) {
+        let parsersForChar = this.inlineParsers.get(c)
+        if (let Some(parsers) <- parsersForChar) {
             let position: SourcePosition = scanner.position()
-            for ((_, inlineParser) in inlineParsers) {
+            for ((_, inlineParser) in parsers) {
                 let parsedInline = inlineParser.tryParse(this)
                 if (let Some(parsedInlineImpl) <- (parsedInline as ParsedInlineImpl)) {
                     let node = parsedInlineImpl.getNode()
@@ -244,7 +243,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
 
         // Get previous `[` or `![`
         // No matching opener, just return a literal.
-        let opener: Bracket = lastBracket ?? return text(scanner.getSource(beforeClose, afterClose))
+        let opener: Bracket = lastBracket ?? return text(scanner.getSource(beforeClose, afterClose)) /*cjlint-ignore !G.EXP.03 */
 
         if (!opener.allowed) {
             // Matching opener but it's not allowed, just return a literal.
@@ -457,8 +456,8 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         // Propagating the depth here on every pop is essential: without it a bracket that was
         // rejected by the nesting limit would leave its parent's depth at 0, and the limit could
         // be bypassed.
-        if (let Some(popped) <- bracket && let Some(parent) <- lastBracket &&
-            popped.contentNestingDepth > parent.contentNestingDepth) {
+        if (let Some(popped) <- bracket && let Some(parent) <- lastBracket && popped.contentNestingDepth > parent
+            .contentNestingDepth) {
             parent.contentNestingDepth = popped.contentNestingDepth
         }
     }
@@ -635,7 +634,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
                 after,
                 delimiterProcessor
             )
-            let result = processor(openCloseContext) ?? openCloseContext.defaultResult()
+            let result = processor(openCloseContext) ?? openCloseContext.defaultResult() /*cjlint-ignore !G.EXP.03 */
             canOpen = result.canOpen()
             canClose = result.canClose()
         } else {
@@ -697,11 +696,11 @@ class InlineParserImpl <: InlineParser & InlineParserState {
             var scanBoundary: Text = closer.getCloser()
             var contentDepth: Int = 0
             var openerOption: ?Delimiter = closer.previous
-            while (let Some(opener) <- openerOption && stackBottom != opener &&
-                    (openerBottom.isNone() || openerBottom.getOrThrow() != opener)) {
+            while (let Some(opener) <- openerOption && stackBottom != opener && (openerBottom.isNone() ||
+                    openerBottom.getOrThrow() != opener)) { /*cjlint-ignore !G.EXP.03 */
                 if (limitInlineNesting) {
                     let segmentDepth = nestingDepthOfSiblings(opener.getOpener().getNext(), scanBoundary)
-                    if (segmentDepth > contentDepth) {
+                    if (contentDepth < segmentDepth) {
                         contentDepth = segmentDepth
                     }
                     scanBoundary = opener.getOpener()

@@ -146,7 +146,7 @@ class TableBlockParser <: AbstractBlockParser {
                         sb.add(b'\\')
                     }
                 case '|' =>
-                    let content = StringFromArrayListByte(sb)
+                    let content = stringFromArrayListByte(sb)
                     cells.add(SourceLine.of(content, line.substring(cellStart, i).getSourceSpan()))
                     sb.clear()
                     cellStart = i + 1
@@ -155,7 +155,7 @@ class TableBlockParser <: AbstractBlockParser {
             i++
         }
         if (sb.size > 0) {
-            let content = StringFromArrayListByte(sb)
+            let content = stringFromArrayListByte(sb)
             cells.add(SourceLine.of(content, line.substring(cellStart, line.getContent().size).getSourceSpan()))
         }
         return cells

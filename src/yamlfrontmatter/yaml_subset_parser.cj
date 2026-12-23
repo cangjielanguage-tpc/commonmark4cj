@@ -24,9 +24,9 @@ public class YamlSubsetParser <: FrontMatterParser {
             currentKey = matchData.matchString(1)
             currentValues = ArrayList<StringBuilder>()
             let value = matchData.matchString(2)
-            if ("|" == value) {
+            if (value == "|") {
                 inLiteral = true
-            } else if ("" != value) {
+            } else if (value != "") {
                 currentValues.add(StringBuilder(parseString(value)))
             }
         } else if (inLiteral) {
@@ -46,7 +46,7 @@ public class YamlSubsetParser <: FrontMatterParser {
         }
     }
 
-    public func onEndingSeparator(block: YamlFrontMatterBlock, separator: SourceLine): SeparatorRole {
+    public func onEndingSeparator(block: YamlFrontMatterBlock, separator: SourceLine): SeparatorRole { // cjlint-ignore !G.FUN.02 接口方法签名要求
         if (let Some(_) <- currentKey) {
             block.appendChild(createNode())
         }

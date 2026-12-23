@@ -69,7 +69,6 @@ class TaskListItemVisitor <: AbstractVisitor {
     }
 
     private func isLineTerminator(rune: Rune): Bool {
-        return rune == r'\n' || rune == r'\r' || rune == Rune(0x85) ||
-            rune == Rune(0x2028) || rune == Rune(0x2029)
+        return rune == r'\n' || rune == r'\r' || rune == Rune(0x85) || rune == Rune(0x2028) || rune == Rune(0x2029)
     }
 }

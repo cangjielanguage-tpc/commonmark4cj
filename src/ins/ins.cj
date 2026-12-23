@@ -66,8 +66,7 @@ class InsDelimiterProcessor <: DelimiterProcessor {
     }
 }
 
-public class InsExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension &
-    MarkdownRendererExtension {
+public class InsExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
     private init() {}
 
     public static func create(): Extension {

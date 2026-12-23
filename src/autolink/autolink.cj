@@ -33,7 +33,8 @@ public class AutolinkExtension <: ParserExtension {
 }
 
 public class AutolinkExtensionBuilder {
-    var _linkTypes: HashSet<AutolinkType> = HashSet<AutolinkType>([AutolinkType.URL, AutolinkType.EMAIL, AutolinkType.WWW])
+    var _linkTypes: HashSet<AutolinkType> = HashSet<AutolinkType>(
+        [AutolinkType.URL, AutolinkType.EMAIL, AutolinkType.WWW])
 
     /**
      * @param linkTypes the link types that should be converted. By default, all [AutolinkType]s

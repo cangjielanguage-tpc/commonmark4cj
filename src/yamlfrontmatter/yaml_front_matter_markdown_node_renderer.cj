@@ -106,8 +106,7 @@ class YamlFrontMatterMarkdownNodeRenderer <: YamlFrontMatterNodeRenderer {
     }
 
     private func isFlowCollection(value: String): Bool {
-        return (value.startsWith("[") && value.endsWith("]")) ||
-            (value.startsWith("{") && value.endsWith("}"))
+        return (value.startsWith("[") && value.endsWith("]")) || (value.startsWith("{") && value.endsWith("}"))
     }
 
     private func renderContent(content: YamlFrontMatterRawContent): Unit {

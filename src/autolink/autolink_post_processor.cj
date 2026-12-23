@@ -72,8 +72,7 @@ class AutolinkPostProcessor <: PostProcessor {
 
     private func getDestination(linkSpan: LinkSpan, linkText: String): String {
         match (linkSpan.getLinkType()) {
-            case AutolinkType.EMAIL =>
-                return "mailto:" + linkText
+            case AutolinkType.EMAIL => return "mailto:" + linkText
             case AutolinkType.WWW =>
                 // Use http instead of https (see GFM extended www autolink spec)
                 return "http://" + linkText

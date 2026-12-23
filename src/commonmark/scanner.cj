@@ -83,7 +83,7 @@ public class Scanner {
     }
     public func peekPrev(): Byte {
         if (index > 0) {
-            line.getContent()[index-1]
+            line.getContent()[index - 1]
         } else {
             if (lineIndex > 0) {
                 b'\n'
@@ -129,20 +129,18 @@ public class Scanner {
             case _ => throw IllegalStateException()
         }
     }
-    private func skipByte(len:Int): Unit {
-        match (index + len) {
-            case v where v < lineLength => index+=len // 行内
-            case v where v == lineLength => index+=len // 行末
-            case v where v > lineLength =>
-                // 跨行
-                lineIndex++
-                if (lineIndex < lines.size) {
-                    setLine(lines[lineIndex])
-                } else {
-                    setLine(SourceLine.of("", None))
-                }
-                index = 0
-            case _ => ()
+    private func skipByte(len: Int): Unit {
+        if (index + len <= lineLength) {
+            index += len // 行内或行末
+        } else {
+            // 跨行
+            lineIndex++
+            if (lineIndex < lines.size) {
+                setLine(lines[lineIndex])
+            } else {
+                setLine(SourceLine.of("", None))
+            }
+            index = 0
         }
     }
     public func next(b: Byte): Bool {
@@ -202,7 +200,7 @@ public class Scanner {
     }
     public func matchMultiple(b: Byte): Int {
         var count: Int = 0
-        while (hasNext() && peek() == b) {
+        while (hasNext() && peek() == b) { /*cjlint-ignore !G.EXP.03 */
             count++
             next()
         }
@@ -401,7 +399,8 @@ public class Scanner {
         // Empty input has no lines; its only position is the canonical (0, 0) cursor.
         if (lines.isEmpty()) {
             if (position.lineIndex != 0) {
-                throw IllegalArgumentException("Line index ${position.lineIndex} out of range, number of lines: ${lines.size}")
+                throw IllegalArgumentException(
+                    "Line index ${position.lineIndex} out of range, number of lines: ${lines.size}")
             }
             if (position.index != 0) {
                 throw IllegalArgumentException("Index ${position.index} out of range, line length: 0")
@@ -409,7 +408,7 @@ public class Scanner {
         } else {
             checkPosition(position.lineIndex, position.index)
         }
-        if (position.lineIndex > lineIndex || (position.lineIndex == lineIndex && position.index > index)) {
+        if (lineIndex < position.lineIndex || (lineIndex == position.lineIndex && index < position.index)) {
             throw IllegalArgumentException(
                 "Bound line ${position.lineIndex} index ${position.index} is after the current position line ${lineIndex} index ${index}")
         }
@@ -419,9 +418,9 @@ public class Scanner {
         if (lineIndex < 0 || lineIndex >= lines.size) {
             throw IllegalArgumentException("Line index ${lineIndex} out of range, number of lines: ${lines.size}")
         }
-        let line: SourceLine = lines[lineIndex]
-        if (index < 0 || index > line.getContent().size) {
-            throw IllegalArgumentException("Index ${index} out of range, line length: ${line.getContent().size}")
+        let sourceLine: SourceLine = lines[lineIndex]
+        if (index < 0 || index > sourceLine.getContent().size) {
+            throw IllegalArgumentException("Index ${index} out of range, line length: ${sourceLine.getContent().size}")
         }
     }
 }
