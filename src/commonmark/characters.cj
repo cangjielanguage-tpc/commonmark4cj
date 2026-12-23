@@ -155,7 +155,7 @@ public class Characters {
              * {, |, }, or ~ (U+007B–007E)
              */
             match {
-                case r'!' <= codePoint && codePoint <= r'.' => return true
+                case r'!' <= codePoint && codePoint <= r'/' => return true
                 case r':' <= codePoint && codePoint <= r'@' => return true
                 case r'[' <= codePoint && codePoint <= r'`' => return true
                 case r'{' <= codePoint && codePoint <= r'~' => return true

@@ -122,6 +122,18 @@ public class UnicodePunctuationEmphasisTest {
     public func digitNotPunctuation(): Unit {
         @PowerAssert(!Characters.isPunctuationCodePoint(r'9'))
     }
+
+    @TestCase
+    public func asciiSlash(): Unit {
+        @Expect("<p>*/*alpha.</p>\n", render("*/*alpha.\n"))
+        @Expect("<p>a*/foo*</p>\n", render("a*/foo*\n"))
+        @Expect("<p>foo*/bar/*baz</p>\n", render("foo*/bar/*baz\n"))
+    }
+
+    @TestCase
+    public func asciiSlashIsPunctuation(): Unit {
+        @PowerAssert(Characters.isPunctuationCodePoint(r'/'))
+    }
 }
 
 func render(source: String): String {
