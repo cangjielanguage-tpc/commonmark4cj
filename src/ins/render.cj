@@ -1,5 +1,13 @@
 package commonmark4cj.ins
 
+func renderChildren(parent: Node, render: (Node) -> Unit): Unit {
+    var node: ?Node = parent.getFirstChild()
+    while (let Some(v) <- node) {
+        node = v.getNext()
+        render(v)
+    }
+}
+
 class InsHtmlNodeRenderer <: InsNodeRenderer {
     private let context: HtmlNodeRendererContext
     private let html: HtmlWriter
@@ -12,16 +20,8 @@ class InsHtmlNodeRenderer <: InsNodeRenderer {
     public override func render(node: Node): Unit {
         let attributes: Attributes = context.extendAttributes(node, "ins", Attributes())
         html.tag("ins", attributes)
-        renderChildren(node)
+        renderChildren(node, {v: Node => context.render(v)})
         html.tag("/ins")
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
-        }
     }
 }
 
@@ -36,16 +36,8 @@ class InsMarkdownNodeRenderer <: InsNodeRenderer {
 
     public override func render(node: Node): Unit {
         writer.raw("++")
-        renderChildren(node)
+        renderChildren(node, {v: Node => context.render(v)})
         writer.raw("++")
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
-        }
     }
 }
 
@@ -67,14 +59,6 @@ class InsTextContentNodeRenderer <: InsNodeRenderer {
     }
 
     public override func render(node: Node): Unit {
-        renderChildren(node)
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
-        }
+        renderChildren(node, {v: Node => context.render(v)})
     }
 }

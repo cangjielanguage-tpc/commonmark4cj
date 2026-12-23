@@ -199,8 +199,7 @@ public class Html5Entities {
                 }
                 // Invalid code points (including the surrogate range, which is not a valid set of
                 // Unicode code points) are replaced by U+FFFD (0.33).
-                if (codePoint <= 0 || codePoint > 0x10FFFF ||
-                    (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
+                if (codePoint <= 0 || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
                     return "\u{FFFD}"
                 }
 
@@ -273,11 +272,44 @@ class StringLineReader {
                     line.add(b)
             }
         }
-        return (unsafe { String.fromUtf8Unchecked(line.getRawArray()[..line.size]) }, lineBreakSize)
+        return (decodeUtf8Lossy(line), lineBreakSize)
     }
     func readFromSrc(): Unit {
         while (input.read(buf) == 1) {
             buffer.write(buf)
         }
+    }
+
+    // 合法 UTF-8 直接构造；非法字节替换为 U+FFFD，对齐 Java Reader 的解码行为
+    private static func decodeUtf8Lossy(bytes: ArrayList<Byte>): String {
+        let data = bytes.toArray()
+        try {
+            return String.fromUtf8(data)
+        } catch (e: IllegalArgumentException) {
+            ()
+        }
+        let out = ArrayList<Byte>()
+        var i = 0
+        while (i < bytes.size) {
+            let b = bytes[i]
+            if (b < 0x80) {
+                out.add(b)
+                i++
+                continue
+            }
+            try {
+                let (_, len) = Rune.fromUtf8(data, i)
+                for (j in 0..len) {
+                    out.add(bytes[i + j])
+                }
+                i += len
+            } catch (e: IllegalArgumentException) {
+                out.add(UInt8(0xEF))
+                out.add(UInt8(0xBF))
+                out.add(UInt8(0xBD))
+                i++
+            }
+        }
+        return String.fromUtf8(out.toArray())
     }
 }

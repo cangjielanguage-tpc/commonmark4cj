@@ -1,7 +1,7 @@
 package commonmark4cj.imageattributes
 
 class ImageAttributesAttributeProvider <: AttributesAwareAttributeProvider {
-    public func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit {
+    public func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit { // cjlint-ignore !G.FUN.02 接口方法签名要求
         if (let image: Image <- node) {
             image.accept(ImageAttributesVisitor(attributes))
         }

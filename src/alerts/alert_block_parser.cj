@@ -26,8 +26,7 @@ class AlertBlockParser <: AbstractBlockParser {
         // (with up to 3 leading spaces, optional space after '>')
         let line = state.getLine().getContent()
         let nextNonSpace = state.getNextNonSpaceIndex()
-        if (state.getIndent() >= Parsing.CODE_BLOCK_INDENT || nextNonSpace >= line.size ||
-            line[nextNonSpace] != b'>') {
+        if (state.getIndent() >= Parsing.CODE_BLOCK_INDENT || nextNonSpace >= line.size || line[nextNonSpace] != b'>') {
             return BlockContinue.none()
         }
 
@@ -77,8 +76,7 @@ class AlertBlockParserFactory <: AbstractBlockParserFactory {
             return BlockStart.none()
         }
 
-        if (!nestedAlertsAllowed &&
-            !isAtRoot(matchedBlockParser.getMatchedBlockParser().getBlock())) {
+        if (!nestedAlertsAllowed && !isAtRoot(matchedBlockParser.getMatchedBlockParser().getBlock())) {
             return BlockStart.none()
         }
 
@@ -190,8 +188,8 @@ class AlertBlockParserFactory <: AbstractBlockParserFactory {
 
         // If we got here via the promotion path, replace the empty BlockQuote.
         let matched = state.getActiveBlockParser().getBlock()
-        if (matched is BlockQuote && matched.getFirstChild().isNone() &&
-            (nextNonSpace >= line.size || line[nextNonSpace] != b'>')) {
+        if (matched is BlockQuote && matched.getFirstChild().isNone() && (nextNonSpace >= line.size ||
+            line[nextNonSpace] != b'>')) {
             start = start.replaceActiveBlockParser()
         }
 
@@ -203,7 +201,6 @@ class AlertBlockParserFactory <: AbstractBlockParserFactory {
     }
 
     private static func isRegexWhitespace(b: Byte): Bool {
-        return b == b' ' || b == b'\t' || b == b'\n' || b == UInt8(0x0B) || b == UInt8(0x0C) ||
-            b == b'\r'
+        return b == b' ' || b == b'\t' || b == b'\n' || b == UInt8(0x0B) || b == UInt8(0x0C) || b == b'\r'
     }
 }

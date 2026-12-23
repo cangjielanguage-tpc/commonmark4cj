@@ -32,7 +32,7 @@ class FootnoteMarkdownNodeRenderer <: NodeRenderer {
 
     private func renderInline(inlineFootnote: InlineFootnote): Unit {
         writer.raw("^[")
-        renderChildren(inlineFootnote)
+        renderChildren(inlineFootnote, {v: Node => context.render(v)})
         writer.raw("]")
     }
 
@@ -42,17 +42,8 @@ class FootnoteMarkdownNodeRenderer <: NodeRenderer {
         writer.raw("]: ")
 
         writer.pushPrefix("    ")
-        renderChildren(definition)
+        renderChildren(definition, {v: Node => context.render(v)})
         writer.popPrefix()
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            let next = v.getNext()
-            context.render(v)
-            node = next
-        }
     }
 }
 

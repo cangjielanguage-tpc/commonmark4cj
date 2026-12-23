@@ -192,8 +192,7 @@ class Scanners {
         if (c >= Rune(0x2000) && c <= Rune(0x200A)) {
             return true
         }
-        return c == Rune(0x2028) || c == Rune(0x2029) || c == Rune(0x202F) || c == Rune(0x205F) ||
-            c == Rune(0x3000)
+        return c == Rune(0x2028) || c == Rune(0x2029) || c == Rune(0x202F) || c == Rune(0x205F) || c == Rune(0x3000)
     }
 }
 
@@ -205,8 +204,7 @@ class UrlScanner <: Scanner {
     public func scan(input: AutolinkInput, triggerIndex: Int, rewindIndex: Int): ?LinkMatch {
         let length = input.length
         let afterSlashSlash = triggerIndex + 3
-        if (afterSlashSlash >= length || input.runeAt(triggerIndex + 1) != r'/' ||
-            input.runeAt(triggerIndex + 2) != r'/') {
+        if (afterSlashSlash >= length || input.runeAt(triggerIndex + 1) != r'/' || input.runeAt(triggerIndex + 2) != r'/') {
             return None
         }
 
@@ -353,8 +351,8 @@ class EmailScanner <: Scanner {
             return true
         }
         match (c) {
-            case r'!' | r'#' | r'$' | r'%' | r'&' | r'\'' | r'*' | r'+' | r'-' | r'/' | r'=' | r'?' |
-                r'^' | r'_' | r'`' | r'{' | r'|' | r'}' | r'~' => return true
+            case r'!' | r'#' | r'$' | r'%' | r'&' | r'\'' | r'*' | r'+' | r'-' | r'/' | r'=' | r'?' | r'^' | r'_' | r'`'
+                | r'{' | r'|' | r'}' | r'~' => return true
             case _ => return false
         }
     }

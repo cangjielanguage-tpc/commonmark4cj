@@ -1,5 +1,13 @@
 package commonmark4cj.strikethrough
 
+func renderChildren(parent: Node, render: (Node) -> Unit): Unit {
+    var node: ?Node = parent.getFirstChild()
+    while (let Some(v) <- node) {
+        node = v.getNext()
+        render(v)
+    }
+}
+
 class StrikethroughHtmlNodeRenderer <: StrikethroughNodeRenderer {
     private let context: HtmlNodeRendererContext
     private let html: HtmlWriter
@@ -12,16 +20,8 @@ class StrikethroughHtmlNodeRenderer <: StrikethroughNodeRenderer {
     public override func render(node: Node): Unit {
         let attributes: Attributes = context.extendAttributes(node, "del", Attributes())
         html.tag("del", attributes)
-        renderChildren(node)
+        renderChildren(node, {v: Node => context.render(v)})
         html.tag("/del")
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
-        }
     }
 }
 
@@ -37,16 +37,8 @@ class StrikethroughMarkdownNodeRenderer <: StrikethroughNodeRenderer {
     public override func render(node: Node): Unit {
         let strikethrough: Strikethrough = (node as Strikethrough).getOrThrow()
         writer.raw(strikethrough.getOpeningDelimiter().getOrThrow())
-        renderChildren(node)
+        renderChildren(node, {v: Node => context.render(v)})
         writer.raw(strikethrough.getClosingDelimiter().getOrThrow())
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
-        }
     }
 }
 
@@ -71,15 +63,7 @@ class StrikethroughTextContentNodeRenderer <: StrikethroughNodeRenderer {
 
     public override func render(node: Node): Unit {
         textContent.write("/")
-        renderChildren(node)
+        renderChildren(node, {v: Node => context.render(v)})
         textContent.write("/")
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node: ?Node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            node = v.getNext()
-            context.render(v)
-        }
     }
 }

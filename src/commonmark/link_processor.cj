@@ -44,7 +44,7 @@ public class CoreLinkProcessor <: LinkProcessor {
     public func process(linkInfo: LinkInfo, scanner: Scanner, context: InlineParserContext): ?LinkResult {
         if (let Some(dest) <- linkInfo.destination()) {
             // Inline link
-            return _process(linkInfo, scanner, dest, linkInfo.title())
+            return processLink(linkInfo, scanner, dest, linkInfo.title())
         }
 
         var label = linkInfo.label()
@@ -59,12 +59,12 @@ public class CoreLinkProcessor <: LinkProcessor {
         }
         if (let Some(def) <- def) {
             // Reference link
-            return _process(linkInfo, scanner, def.getDestination(), def.getTitle())
+            return processLink(linkInfo, scanner, def.getDestination(), def.getTitle())
         }
         return LinkResult.none()
     }
 
-    private static func _process(linkInfo: LinkInfo, scanner: Scanner, destination: String, title: ?String): LinkResult {
+    private static func processLink(linkInfo: LinkInfo, scanner: Scanner, destination: String, title: ?String): LinkResult {
         if (linkInfo.marker()?.getLiteral() == "!") {
             return LinkResult.wrapTextIn(Image(destination, title), scanner.position()).includeMarker()
         }

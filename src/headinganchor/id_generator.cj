@@ -78,7 +78,6 @@ public class IdGenerator {
         }
         return sb.toString()
     }
-
 }
 
 public class IdGeneratorBuilder {

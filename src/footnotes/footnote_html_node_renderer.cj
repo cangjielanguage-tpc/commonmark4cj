@@ -1,5 +1,13 @@
 package commonmark4cj.footnotes
 
+func renderChildren(parent: Node, render: (Node) -> Unit): Unit {
+    var node: ?Node = parent.getFirstChild()
+    while (let Some(v) <- node) {
+        node = v.getNext()
+        render(v)
+    }
+}
+
 /**
  * HTML rendering for footnotes.
  *
@@ -247,7 +255,7 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
                     // for all other paragraphs for consistency (Paragraph rendering might be
                     // overwritten by a custom renderer).
                     html.tag("p", context.extendAttributes(v, "p", Attributes()))
-                    renderChildren(v)
+                    renderChildren(v, {n: Node => context.render(n)})
                     html.tag("/p")
                     html.line()
                 } else {
@@ -257,20 +265,20 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
             }
 
             html.tag("p", context.extendAttributes(lastParagraph, "p", Attributes()))
-            renderChildren(lastParagraph)
+            renderChildren(lastParagraph, {n: Node => context.render(n)})
             html.raw(" ")
             renderBackrefs(definition, referenced)
             html.tag("/p")
             html.line()
         } else if (definition is InlineFootnote) {
             html.tag("p", context.extendAttributes(definition, "p", Attributes()))
-            renderChildren(definition)
+            renderChildren(definition, {n: Node => context.render(n)})
             html.raw(" ")
             renderBackrefs(definition, referenced)
             html.tag("/p")
             html.line()
         } else {
-            renderChildren(definition)
+            renderChildren(definition, {n: Node => context.render(n)})
             html.line()
             renderBackrefs(definition, referenced)
         }
@@ -334,15 +342,6 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
 
     private func definitionId(definitionKey: String): String {
         return "fn${definitionKey}"
-    }
-
-    private func renderChildren(parent: Node): Unit {
-        var node = parent.getFirstChild()
-        while (let Some(v) <- node) {
-            let next = v.getNext()
-            context.render(v)
-            node = next
-        }
     }
 }
 

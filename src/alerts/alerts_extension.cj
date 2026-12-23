@@ -15,8 +15,7 @@ func copyAllowedTypes(source: Map<String, String>): HashMap<String, String> {
  * become [Alert] blocks. If custom alert titles are allowed via [AlertsExtensionBuilder.allowCustomTitles],
  * the inline formatting of those titles will be parsed into [AlertTitle] nodes.
  */
-public class AlertsExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension &
-    MarkdownRendererExtension {
+public class AlertsExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
     /**
      * The standard GitHub Flavored Markdown (GFM) types that the extension enables by default.
      * These can be overwritten with [AlertsExtensionBuilder.setAllowedTypes].
@@ -64,12 +63,12 @@ public class AlertsExtension <: ParserExtension & HtmlRendererExtension & TextCo
 
     public override func ext(rendererBuilder: HtmlRendererBuilder): Unit {
         let types = this.allowedTypes
-        rendererBuilder.nodeRendererFactory({ context => AlertHtmlNodeRenderer(context, types) })
+        rendererBuilder.nodeRendererFactory({context => AlertHtmlNodeRenderer(context, types)})
     }
 
     public override func ext(rendererBuilder: TextContentRendererBuilder): Unit {
         let types = this.allowedTypes
-        rendererBuilder.nodeRendererFactory({ context => AlertTextContentNodeRenderer(context, types) })
+        rendererBuilder.nodeRendererFactory({context => AlertTextContentNodeRenderer(context, types)})
     }
 
     public override func ext(rendererBuilder: MarkdownRendererBuilder): Unit {

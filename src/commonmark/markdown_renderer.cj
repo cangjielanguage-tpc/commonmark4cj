@@ -587,11 +587,12 @@ class CoreMarkdownNodeRenderer <: AbstractVisitor & NodeRenderer {
     public override func visit(codeBlock: FencedCodeBlock): Unit {
         let literal: String = codeBlock.getLiteral()
         let fenceChar: String = match (codeBlock.getFenceCharacter()) {
-            case Some(character) => if (character.isEmpty()) {
-                "`"
-            } else {
-                character
-            }
+            case Some(character) =>
+                if (character.isEmpty()) {
+                    "`"
+                } else {
+                    character
+                }
             case None => "`"
         }
         var openingFenceLength: Int64
@@ -693,22 +694,20 @@ class CoreMarkdownNodeRenderer <: AbstractVisitor & NodeRenderer {
         let markerIndent: Int64 = listItem.getMarkerIndent() ?? 0
         var marker: String
         match (listHolder) {
-            case Some(bulletListHolder: MarkdownBulletListHolder) =>
-                marker = repeat(" ", markerIndent) + bulletListHolder.getMarker()
+            case Some(bulletListHolder: MarkdownBulletListHolder) => marker = repeat(" ", markerIndent) +
+                bulletListHolder.getMarker()
             case Some(orderedListHolder: MarkdownOrderedListHolder) =>
                 marker = repeat(" ", markerIndent) + "${orderedListHolder.getNumber()}" +
                     "${orderedListHolder.getDelimiter()}"
                 orderedListHolder.increaseNumber()
-            case _ =>
-                throw IllegalStateException("Unknown list holder type")
+            case _ => throw IllegalStateException("Unknown list holder type")
         }
         let spaces: String = match (listItem.getContentIndent()) {
-            case Some(contentIndent) =>
-                repeat(" ", if (contentIndent - marker.size >= 1) {
-                    contentIndent - marker.size
-                } else {
-                    1
-                })
+            case Some(contentIndent) => repeat(" ", if (contentIndent - marker.size >= 1) {
+                contentIndent - marker.size
+            } else {
+                1
+            })
             case None => " "
         }
         writer.writePrefix(marker)
@@ -735,8 +734,8 @@ class CoreMarkdownNodeRenderer <: AbstractVisitor & NodeRenderer {
         // If the literal starts or ends with a backtick, surround it with a single space.
         // If it starts and ends with a space (but is not only spaces), add an additional space
         // (otherwise they would get removed on parsing).
-        let addSpace: Bool = literal.startsWith("`") || literal.endsWith("`") ||
-            (literal.startsWith(" ") && literal.endsWith(" ") && Characters.hasNonSpace(literal))
+        let addSpace: Bool = literal.startsWith("`") || literal.endsWith("`") || (literal.startsWith(" ") &&
+            literal.endsWith(" ") && Characters.hasNonSpace(literal))
         if (addSpace) {
             writer.raw(" ")
         }
@@ -783,12 +782,12 @@ class CoreMarkdownNodeRenderer <: AbstractVisitor & NodeRenderer {
         writer.raw(htmlInline.getLiteral())
     }
 
-    public override func visit(hardLineBreak: HardLineBreak): Unit {
+    public override func visit(hardLineBreak: HardLineBreak): Unit { // cjlint-ignore !G.FUN.02 访问者接口签名要求
         writer.raw("  ")
         writer.line()
     }
 
-    public override func visit(softLineBreak: SoftLineBreak): Unit {
+    public override func visit(softLineBreak: SoftLineBreak): Unit { // cjlint-ignore !G.FUN.02 访问者接口签名要求
         writer.line()
     }
 
@@ -963,11 +962,11 @@ private class MarkdownLineBreakVisitor <: AbstractVisitor {
         return lineBreak
     }
 
-    public override func visit(softLineBreak: SoftLineBreak): Unit {
+    public override func visit(softLineBreak: SoftLineBreak): Unit { // cjlint-ignore !G.FUN.02 访问者接口签名要求
         lineBreak = true
     }
 
-    public override func visit(hardLineBreak: HardLineBreak): Unit {
+    public override func visit(hardLineBreak: HardLineBreak): Unit { // cjlint-ignore !G.FUN.02 访问者接口签名要求
         lineBreak = true
     }
 }

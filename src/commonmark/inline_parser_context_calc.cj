@@ -56,8 +56,7 @@ class InlineParserContextCalc {
             let closing: Rune = delimiterProcessor.getClosingCharacter()
             if (opening == closing) {
                 let old: Option<DelimiterProcessor> = hashMap.get(opening)
-                if (old.isSome() &&
-                    old.getOrThrow().getOpeningCharacter() == old.getOrThrow().getClosingCharacter()) {
+                if (old.isSome() && old.getOrThrow().getOpeningCharacter() == old.getOrThrow().getClosingCharacter()) {
                     var s: StaggeredDelimiterProcessor
                     if (let Some(v: StaggeredDelimiterProcessor) <- old) {
                         s = v

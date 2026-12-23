@@ -121,7 +121,7 @@ public class Delimiter <: DelimiterRun & Equatable<Delimiter> {
 
     @Frozen
     public func getOpeners(length: Int): ReadOnlyList<Text> {
-        if (!(length >= 1 && length <= getLength())) {
+        if (!(length >= 1 && length <= getLength())) { /*cjlint-ignore !G.EXP.03 */
             throw IllegalArgumentException("length must be between 1 and ${getLength()}, was ${length}")
         }
         return characters[characters.size - length..characters.size]
@@ -129,7 +129,7 @@ public class Delimiter <: DelimiterRun & Equatable<Delimiter> {
 
     @Frozen
     public func getClosers(length: Int): ReadOnlyList<Text> {
-        if (!(length >= 1 && length <= getLength())) {
+        if (!(length >= 1 && length <= getLength())) { /*cjlint-ignore !G.EXP.03 */
             throw IllegalArgumentException("length must be between 1 and ${getLength()}, was ${length}")
         }
         return characters[0..length]

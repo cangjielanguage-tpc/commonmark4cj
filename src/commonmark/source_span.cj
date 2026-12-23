@@ -168,23 +168,23 @@ public class SourceSpans {
             return
         }
 
-        let sourceSpans = sourceSpans ?? ArrayList()
-        this.sourceSpans = sourceSpans
+        let spans = sourceSpans ?? ArrayList()
+        this.sourceSpans = spans
 
-        if (sourceSpans.isEmpty()) {
-            sourceSpans.add(all: other)
+        if (spans.isEmpty()) {
+            spans.add(all: other)
         } else {
-            let lastIndex: Int = sourceSpans.size - 1
-            let a: SourceSpan = sourceSpans[lastIndex]
+            let lastIndex: Int = spans.size - 1
+            let a: SourceSpan = spans[lastIndex]
             let b: SourceSpan = other[0]
             if (a.getInputIndex() + a.getLength() == b.getInputIndex()) {
-                sourceSpans[lastIndex] = SourceSpan.of(a.getLineIndex(), a.getColumnIndex(), a.getInputIndex(),
+                spans[lastIndex] = SourceSpan.of(a.getLineIndex(), a.getColumnIndex(), a.getInputIndex(),
                     a.getLength() + b.getLength())
                 for (i in 1..other.size) {
-                    sourceSpans.add(other[i])
+                    spans.add(other[i])
                 }
             } else {
-                sourceSpans.add(all: other)
+                spans.add(all: other)
             }
         }
     }

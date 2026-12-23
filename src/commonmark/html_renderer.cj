@@ -419,8 +419,7 @@ public class Attributes {
         let snapshot = entries()
         for ((key, value) in snapshot) {
             match (map.get(key)) {
-                case Some(newValue) =>
-                    put(key, newValue)
+                case Some(newValue) => put(key, newValue)
                 case None =>
                     if (value.isSome()) {
                         remove(key)
@@ -595,10 +594,9 @@ public interface AttributesAwareAttributeProvider <: AttributeProvider {
      * @throws IllegalStateException always; the HTML renderer dispatches to the
      *     {@link Attributes} overload and this method must not be called directly
      */
-    func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit {
+    func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit { // cjlint-ignore !G.FUN.02 接口方法签名要求
         throw IllegalStateException(
-            "AttributesAwareAttributeProvider must be dispatched through the Attributes overload"
-        )
+            "AttributesAwareAttributeProvider must be dispatched through the Attributes overload")
     }
 }
 
@@ -676,10 +674,9 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     public override func visit(paragraph: Paragraph): Unit {
-        let omitP: Bool = isInTightList(paragraph) ||
-            (context.shouldOmitSingleParagraphP() && paragraph.getParent().isSome() &&
-                paragraph.getParent().getOrThrow() is Document && paragraph.getPrevious().isNone() &&
-                paragraph.getNext().isNone())
+        let omitP: Bool = isInTightList(paragraph) || (context.shouldOmitSingleParagraphP() &&
+            paragraph.getParent().isSome() && paragraph.getParent().getOrThrow() is Document &&
+            paragraph.getPrevious().isNone() && paragraph.getNext().isNone())
         if (!omitP) {
             html.line()
             html.tag("p", getAttrs(paragraph, "p"))
