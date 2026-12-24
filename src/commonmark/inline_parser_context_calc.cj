@@ -117,6 +117,7 @@ class InlineParserContextCalc {
         bitSet.set(r']')
         bitSet.set(r'!')
         bitSet.set(r'\n')
+        bitSet.set(r'\0')
         return bitSet
     }
 }

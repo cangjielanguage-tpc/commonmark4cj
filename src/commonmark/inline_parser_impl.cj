@@ -3,6 +3,10 @@ package commonmark4cj.commonmark
 class InlineParserImpl <: InlineParser & InlineParserState {
     private var specialCharacters: BitSet
     private var delimiterProcessors: HashMap<Rune, DelimiterProcessor>
+    private var emphasisProcessors: HashMap<Rune, EmphasisDelimiterProcessor> = HashMap<Rune, EmphasisDelimiterProcessor>()
+    private var delimiterProcessorArr: Array<?DelimiterProcessor> = Array<?DelimiterProcessor>(128, repeat: None)
+    private var emphasisProcessorArr: Array<?EmphasisDelimiterProcessor> = Array<?EmphasisDelimiterProcessor>(128, repeat: None)
+    private let hasCustomOpenClose: Bool
     private var context: InlineParserContext
     private let inlineContentParserFactories: ArrayList<InlineContentParserFactory>
     private let linkProcessors: ArrayList<LinkProcessor>
@@ -21,6 +25,12 @@ class InlineParserImpl <: InlineParser & InlineParserState {
     private var scanner: Scanner = unsafe { zeroValue() }
     private var includeSourceSpans: Bool = false
     private var trailingSpaces: Int = 0
+    private var allCoreInlineParsers: Bool = false
+    private var coreBackslash: ?BackslashInlineParser = None
+    private var coreBackticks: ?BackticksInlineParser = None
+    private var coreEntity: ?EntityInlineParser = None
+    private var coreAutolink: ?AutolinkInlineParser = None
+    private var coreHtml: ?HtmlInlineParser = None
 
     /**
      * Top delimiter (emphasis, strong emphasis or custom emphasis). (Brackets are on a separate stack, different
@@ -40,6 +50,19 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         this.context = context
         this.inlineContentParserFactories = calc.inlineContentParserFactories
         this.delimiterProcessors = calc.delimiterProcessors
+        for ((ch, dp) in this.delimiterProcessors) {
+            let code = Int64(UInt32(ch))
+            if (code < 128) {
+                this.delimiterProcessorArr[code] = Some(dp)
+            }
+            if (let Some(ep) <- (dp as EmphasisDelimiterProcessor)) {
+                this.emphasisProcessors.add(ch, ep)
+                if (code < 128) {
+                    this.emphasisProcessorArr[code] = Some(ep)
+                }
+            }
+        }
+        this.hasCustomOpenClose = context.getDelimiterOpenCloseProcessor().isSome()
         this.linkProcessors = calc.linkProcessors
         this.linkMarkers = calc.linkMarkers
         this.specialCharacters = calc.specialCharacters
@@ -51,17 +74,40 @@ class InlineParserImpl <: InlineParser & InlineParserState {
     @Frozen
     private func createInlineContentParsers(): Unit {
         if (inlineParsers.size == 0) {
+            var coreOnly = true
             for (factory in inlineContentParserFactories) {
-                var parser = factory.create()
+                if (!(factory is BackticksInlineParserFactory || factory is EntityInlineParserFactory ||
+                    factory is AutolinkInlineParserFactory || factory is BackslashInlineParserFactory ||
+                    factory is HtmlInlineParserFactory)) {
+                    coreOnly = false
+                }
+                let parser = factory.create()
+                match (parser) {
+                    case p: BackslashInlineParser => coreBackslash = Some(p)
+                    case p: BackticksInlineParser => coreBackticks = Some(p)
+                    case p: EntityInlineParser => coreEntity = Some(p)
+                    case p: AutolinkInlineParser => coreAutolink = Some(p)
+                    case p: HtmlInlineParser => coreHtml = Some(p)
+                    case _ => ()
+                }
                 for (c in factory.getTriggerCharacters()) {
-                    let arr = inlineParsers.get(c) ?? {
+                    let arr = inlineParsers.get(c) ??
+                        {
                         =>
-                            let arr = ArrayList<(InlineContentParserFactory, InlineContentParser)>()
-                            inlineParsers.add(c, arr)
-                            arr
+                        let arr = ArrayList<(InlineContentParserFactory, InlineContentParser)>()
+                        inlineParsers.add(c, arr)
+                        arr
                     }()
                     arr.add((factory, parser))
                 }
+            }
+            allCoreInlineParsers = coreOnly
+        } else if (allCoreInlineParsers) {
+            if (let Some(p) <- coreBackticks) {
+                p.resetState()
+            }
+            if (let Some(p) <- coreHtml) {
+                p.resetState()
             }
         } else {
             for ((_, arr) in inlineParsers) {
@@ -80,14 +126,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
     @Frozen
     public func parse(lines: SourceLines, block: Node): Unit {
         reset(lines)
-        while (true) {
-            let nodes = parseInline()
-            if (nodes.size == 0) {
-                break
-            }
-            for (node in nodes) {
-                block.appendChild(node)
-            }
+        while (parseInlineInto(block)) {
         }
 
         processDelimiters(Option<Delimiter>.None)
@@ -96,7 +135,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
 
     func reset(lines: SourceLines): Unit {
         this.scanner = Scanner.of(lines)
-        this.includeSourceSpans = !lines.getSourceSpans().isEmpty()
+        this.includeSourceSpans = lines.hasSourceSpans()
         this.trailingSpaces = 0
         this.lastDelimiter = None
         this.lastBracket = None
@@ -105,80 +144,173 @@ class InlineParserImpl <: InlineParser & InlineParserState {
 
     private func text(sourceLines: SourceLines): Text {
         let text = Text(sourceLines.getContent())
-        text.setSourceSpans(sourceLines.getSourceSpans())
+        if (includeSourceSpans) {
+            text.setSourceSpans(sourceLines.getSourceSpans())
+        }
         return text
     }
 
+    @Frozen
+    private func textFromRange(start: SourcePosition, end: SourcePosition): Text {
+        if (includeSourceSpans) {
+            return text(scanner.getSource(start, end))
+        }
+        return Text(scanner.getSourceContent(start, end))
+    }
+
     /**
-     * Parse the next inline element in subject, advancing input index.
-     * On success, return the new inline node.
-     * On failure, return null.
+     * Parse the next inline element in subject, advancing input index and appending the resulting
+     * node(s) directly to the block. Returns false at end of input.
      */
     @Frozen
-    private func parseInline(): Array<Node> {
+    private func parseInlineInto(block: Node): Bool {
         let b: Byte = scanner.peek()
 
-        match (b) {
-            case '[' => return [parseOpenBracket()]
-            case ']' => return [parseCloseBracket()]
-            case '\n' => return [parseLineBreak()]
-            case '\0' => return []
-            case _ => ()
+        if (b == b'[') {
+            block.appendChild(parseOpenBracket())
+            return true
+        }
+        if (b == b']') {
+            block.appendChild(parseCloseBracket())
+            return true
+        }
+        if (b == b'\n') {
+            block.appendChild(parseLineBreak())
+            return true
+        }
+        if (b == b'\0') {
+            return false
         }
 
-        if (linkMarkers.get(scanner)) {
-            var markerPosition = scanner.position()
-            var nodes = parseLinkMarker()
-            if (nodes.size > 0) {
-                return nodes
+        let hasLinkMarker = if (b < 128) {
+            linkMarkers.get(b)
+        } else {
+            linkMarkers.get(scanner)
+        }
+        if (hasLinkMarker) {
+            let savedLine = scanner.lineIndex
+            let savedIndex = scanner.index
+            if (parseLinkMarkerInto(block)) {
+                return true
             }
             // Reset and try other things (e.g. inline parsers below)
-            scanner.setPosition(markerPosition)
+            scanner.restore(savedLine, savedIndex)
         }
 
         // No inline parser, delimiter or other special handling.
-        if (!specialCharacters.get(scanner)) {
-            return [parseText()]
+        let isSpecial = if (b < 128) {
+            specialCharacters.get(b)
+        } else {
+            specialCharacters.get(scanner)
+        }
+        if (!isSpecial) {
+            block.appendChild(parseText())
+            return true
         }
         let c: Rune = scanner.peekRune()
+        let savedLine = scanner.lineIndex
+        let savedIndex = scanner.index
 
-        let parsersForChar = this.inlineParsers.get(c)
-        if (let Some(parsers) <- parsersForChar) {
-            let position: SourcePosition = scanner.position()
-            for ((_, inlineParser) in parsers) {
-                let parsedInline = inlineParser.tryParse(this)
-                if (let Some(parsedInlineImpl) <- (parsedInline as ParsedInlineImpl)) {
-                    let node = parsedInlineImpl.getNode()
-                    scanner.setPosition(parsedInlineImpl.getPosition())
-                    if (includeSourceSpans && node.getSourceSpans().isEmpty()) {
-                        node.setSourceSpans(scanner.getSource(position, scanner.position()).getSourceSpans())
-                    }
-                    return [node]
+        if (allCoreInlineParsers) {
+            let parsed: ?ParsedInlineImpl = if (b == b'\\') {
+                coreBackslash.getOrThrow().tryParseFast(this)
+            } else if (b == b'`') {
+                coreBackticks.getOrThrow().tryParseFast(this)
+            } else if (b == b'&') {
+                coreEntity.getOrThrow().tryParseFast(this)
+            } else if (b == b'<') {
+                let r = coreAutolink.getOrThrow().tryParseFast(this)
+                if (r.isSome()) {
+                    r
                 } else {
-                    // Reset position
-                    scanner.setPosition(position)
+                    scanner.restore(savedLine, savedIndex)
+                    coreHtml.getOrThrow().tryParseFast(this)
+                }
+            } else {
+                Option<ParsedInlineImpl>.None
+            }
+            if (let Some(parsedInlineImpl) <- parsed) {
+                let node = parsedInlineImpl.getNode()
+                let endPos = parsedInlineImpl.getPosition()
+                scanner.restore(endPos.lineIndex, endPos.index)
+                if (includeSourceSpans && node.getSourceSpans().isEmpty()) {
+                    node.setSourceSpans(
+                        scanner.getSource(SourcePosition(savedLine, savedIndex), scanner.position()).getSourceSpans())
+                }
+                block.appendChild(node)
+                return true
+            } else {
+                scanner.restore(savedLine, savedIndex)
+            }
+        } else {
+            let inlineParsers = this.inlineParsers.get(c)
+            if (let Some(inlineParsers) <- inlineParsers) {
+                for ((_, inlineParser) in inlineParsers) {
+                    let parsedInline = inlineParser.tryParse(this)
+                    if (let Some(parsedInlineImpl) <- (parsedInline as ParsedInlineImpl)) {
+                        let node = parsedInlineImpl.getNode()
+                        let endPos = parsedInlineImpl.getPosition()
+                        scanner.restore(endPos.lineIndex, endPos.index)
+                        if (includeSourceSpans && node.getSourceSpans().isEmpty()) {
+                            node.setSourceSpans(
+                                scanner.getSource(SourcePosition(savedLine, savedIndex), scanner.position()).getSourceSpans())
+                        }
+                        block.appendChild(node)
+                        return true
+                    } else {
+                        scanner.restore(savedLine, savedIndex)
+                    }
                 }
             }
         }
 
-        let delimiterProcessor = delimiterProcessors.get(c)
-        if (let Some(delimiterProcessor) <- delimiterProcessor) {
-            let nodes = parseDelimiters(delimiterProcessor, c)
-            if (nodes.size > 0) {
-                return nodes
+        let code = Int64(UInt32(c))
+        if (!hasCustomOpenClose) {
+            let emphasis: ?EmphasisDelimiterProcessor = if (code < 128) {
+                emphasisProcessorArr[code]
+            } else {
+                emphasisProcessors.get(c)
+            }
+            if (let Some(em) <- emphasis) {
+                if (parseDelimitersIntoFast(block, em, c)) {
+                    return true
+                }
+            } else {
+                let delimiterProcessor: ?DelimiterProcessor = if (code < 128) {
+                    delimiterProcessorArr[code]
+                } else {
+                    delimiterProcessors.get(c)
+                }
+                if (let Some(delimiterProcessor) <- delimiterProcessor) {
+                    if (parseDelimitersInto(block, delimiterProcessor, c)) {
+                        return true
+                    }
+                }
+            }
+        } else {
+            let delimiterProcessor: ?DelimiterProcessor = if (code < 128) {
+                delimiterProcessorArr[code]
+            } else {
+                delimiterProcessors.get(c)
+            }
+            if (let Some(delimiterProcessor) <- delimiterProcessor) {
+                if (parseDelimitersInto(block, delimiterProcessor, c)) {
+                    return true
+                }
             }
         }
 
         // If we get here, even for a special/delimiter character, we will just treat it as text.
-        return [parseText()]
+        block.appendChild(parseText())
+        return true
     }
 
     /**
      * Attempt to parse delimiters like emphasis, strong emphasis or custom delimiters.
      */
     @Frozen
-    private func parseDelimiters(delimiterProcessor: DelimiterProcessor, delimiterChar: Rune): Array<Node> {
-        let res: DelimiterData = scanDelimiters(delimiterProcessor, delimiterChar) ?? return []
+    private func parseDelimitersInto(block: Node, delimiterProcessor: DelimiterProcessor, delimiterChar: Rune): Bool {
+        let res: DelimiterData = scanDelimiters(delimiterProcessor, delimiterChar) ?? return false
 
         let characters = res.characters
 
@@ -189,7 +321,57 @@ class InlineParserImpl <: InlineParser & InlineParserState {
             prev.next = lastDelimiter
         }
 
-        return characters |> map<Text, Node> {t => t} |> collectArray
+        for (t in characters) {
+            block.appendChild(t)
+        }
+        return true
+    }
+
+    @Frozen
+    private func parseDelimitersIntoFast(block: Node, processor: EmphasisDelimiterProcessor, delimiterChar: Rune): Bool {
+        let res: DelimiterData = scanDelimitersFast(delimiterChar) ?? return false
+        let characters = res.characters
+        let delimiter = Delimiter(characters, delimiterChar, res.canOpen, res.canClose, lastDelimiter)
+        lastDelimiter = delimiter
+        if (let Some(prev) <- delimiter.previous) {
+            prev.next = lastDelimiter
+        }
+        for (t in characters) {
+            block.appendChild(t)
+        }
+        return true
+    }
+
+    @Frozen
+    private func scanDelimitersFast(delimiterChar: Rune): ?DelimiterData {
+        let before = scanner.peekPreviousCodePoint()
+        let start = scanner.position()
+
+        let delimiterCount = scanner.matchMultipleRune(delimiterChar)
+        if (delimiterCount < 1) {
+            scanner.setPosition(start)
+            return None
+        }
+
+        let delimiters = ArrayList<Text>()
+        scanner.setPosition(start)
+        var positionBefore = start
+        if (delimiterChar.isAscii()) {
+            let db = UInt8(UInt32(delimiterChar))
+            while (scanner.next(db)) {
+                delimiters.add(textFromRange(positionBefore, scanner.position()))
+                positionBefore = scanner.position()
+            }
+        } else {
+            while (scanner.nextRune(delimiterChar)) {
+                delimiters.add(textFromRange(positionBefore, scanner.position()))
+                positionBefore = scanner.position()
+            }
+        }
+
+        let after = scanner.peekCodePoint()
+        let (canOpen, canClose) = defaultDelimiterOpenCloseCore(delimiterChar, before, after)
+        return DelimiterData(delimiters, canOpen, canClose)
     }
 
     /**
@@ -200,7 +382,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         scanner.next()
         let contentPosition = scanner.position()
 
-        let node: Text = text(scanner.getSource(start, contentPosition))
+        let node: Text = textFromRange(start, contentPosition)
 
         // Add entry to stack for this opener
         addBracket(Bracket.link(node, start, contentPosition, lastBracket, lastDelimiter))
@@ -213,22 +395,24 @@ class InlineParserImpl <: InlineParser & InlineParserState {
      * Otherwise, return null.
      */
     @Frozen
-    private func parseLinkMarker(): Array<Node> {
+    private func parseLinkMarkerInto(block: Node): Bool {
         var markerPosition = scanner.position()
         scanner.next()
         var bracketPosition = scanner.position()
         if (scanner.next('[')) {
             var contentPosition = scanner.position()
-            var bangNode = text(scanner.getSource(markerPosition, bracketPosition))
-            var bracketNode = text(scanner.getSource(bracketPosition, contentPosition))
+            var bangNode = textFromRange(markerPosition, bracketPosition)
+            var bracketNode = textFromRange(bracketPosition, contentPosition)
 
             // Add entry to stack for this opener
             addBracket(
                 Bracket.withMarker(bangNode, markerPosition, bracketNode, bracketPosition, contentPosition, lastBracket,
                     lastDelimiter))
-            return [bangNode, bracketNode]
+            block.appendChild(bangNode)
+            block.appendChild(bracketNode)
+            return true
         } else {
-            return []
+            return false
         }
     }
 
@@ -243,12 +427,12 @@ class InlineParserImpl <: InlineParser & InlineParserState {
 
         // Get previous `[` or `![`
         // No matching opener, just return a literal.
-        let opener: Bracket = lastBracket ?? return text(scanner.getSource(beforeClose, afterClose)) /*cjlint-ignore !G.EXP.03 */
+        let opener: Bracket = lastBracket ?? return textFromRange(beforeClose, afterClose)
 
         if (!opener.allowed) {
             // Matching opener but it's not allowed, just return a literal.
             removeLastBracket()
-            return text(scanner.getSource(beforeClose, afterClose))
+            return textFromRange(beforeClose, afterClose)
         }
         var linkOrImage = parseLinkOrImage(opener, beforeClose)
         if (let Some(linkOrImage) <- linkOrImage) {
@@ -258,7 +442,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
 
         // Nothing parsed, just parse the bracket as text and continue
         removeLastBracket()
-        return text(scanner.getSource(beforeClose, afterClose))
+        return textFromRange(beforeClose, afterClose)
     }
 
     private func parseLinkOrImage(opener: Bracket, beforeClose: SourcePosition): ?Node {
@@ -456,8 +640,8 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         // Propagating the depth here on every pop is essential: without it a bracket that was
         // rejected by the nesting limit would leave its parent's depth at 0, and the limit could
         // be bypassed.
-        if (let Some(popped) <- bracket && let Some(parent) <- lastBracket && popped.contentNestingDepth > parent
-            .contentNestingDepth) {
+        if (let Some(popped) <- bracket && let Some(parent) <- lastBracket &&
+            popped.contentNestingDepth > parent.contentNestingDepth) {
             parent.contentNestingDepth = popped.contentNestingDepth
         }
     }
@@ -500,10 +684,10 @@ class InlineParserImpl <: InlineParser & InlineParserState {
 
         var dest: String = if (delimiter == b'<') {
             // chop off surrounding <..>:
-            let rawDestination = scanner.getSource(start, scanner.position()).getContent()
+            let rawDestination = scanner.getSourceContent(start, scanner.position())
             rawDestination[1..rawDestination.size - 1]
         } else {
-            scanner.getSource(start, scanner.position()).getContent()
+            scanner.getSourceContent(start, scanner.position())
         }
 
         return Escaping.unescapeString(dest)
@@ -519,7 +703,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         }
 
         // chop off ', " or parens
-        let rawTitle = scanner.getSource(start, scanner.position()).getContent()
+        let rawTitle = scanner.getSourceContent(start, scanner.position())
         let title = rawTitle[1..rawTitle.size - 1]
         return Escaping.unescapeString(title)
     }
@@ -542,7 +726,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
             return None
         }
 
-        let content = scanner.getSource(start, end).getContent()
+        let content = scanner.getSourceContent(start, end)
         // spec: A link label can have at most 999 characters inside the square brackets.
         if (content.size > 999) {
             return None
@@ -565,33 +749,40 @@ class InlineParserImpl <: InlineParser & InlineParserState {
      * Parse the next character as plain text, and possibly more if the following characters are non-special.
      */
     private func parseText(): Node {
+        let scanner = this.scanner
         let start = scanner.position()
         scanner.next()
-        var c: Byte = '\0'
-        while (true) {
-            c = scanner.peek()
-            if (c == Scanner.END || specialCharacters.get(scanner)) { /*cjlint-ignore !G.EXP.03 */
-                break
-            }
-            scanner.next()
-        }
-
-        let source: SourceLines = scanner.getSource(start, scanner.position())
-        var content = source.getContent()
+        let c: Byte = scanner.skipText(specialCharacters)
+        let endPosition = scanner.position()
+        var content = scanner.getSourceContent(start, endPosition)
 
         if (c == b'\n') {
             // We parsed until the end of the line. Trim any trailing spaces and remember them (for hard line breaks).
-            let end = Characters.skipBackwards(b' ', content, content.size - 1, 0) + 1
+            let bytes = unsafe { content.rawData() }
+            var end = content.size
+            while (end > 0 && bytes[end - 1] == b' ') {
+                end--
+            }
             trailingSpaces = content.size - end
-            content = content[..end]
+            if (end != content.size) {
+                content = content[..end]
+            }
         } else if (c == Scanner.END) {
             // For the last line, both tabs and spaces are trimmed for some reason (checked with commonmark.js).
-            let end = Characters.skipSpaceTabBackwards(content, content.size - 1, 0) + 1
-            content = content[..end]
+            let bytes = unsafe { content.rawData() }
+            var end = content.size
+            while (end > 0 && (bytes[end - 1] == b' ' || bytes[end - 1] == b'\t')) {
+                end--
+            }
+            if (end != content.size) {
+                content = content[..end]
+            }
         }
 
         let text = Text(content)
-        text.setSourceSpans(source.getSourceSpans())
+        if (includeSourceSpans) {
+            text.setSourceSpans(scanner.getSource(start, endPosition).getSourceSpans())
+        }
         return text
     }
 
@@ -617,7 +808,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         scanner.setPosition(start)
         var positionBefore = start
         while (scanner.nextRune(delimiterChar)) {
-            delimiters.add(text(scanner.getSource(positionBefore, scanner.position())))
+            delimiters.add(textFromRange(positionBefore, scanner.position()))
             positionBefore = scanner.position()
         }
         // let delimiterNodeOld = text(scanner.getSource(start, positionBefore))
@@ -634,7 +825,7 @@ class InlineParserImpl <: InlineParser & InlineParserState {
                 after,
                 delimiterProcessor
             )
-            let result = processor(openCloseContext) ?? openCloseContext.defaultResult() /*cjlint-ignore !G.EXP.03 */
+            let result = processor(openCloseContext) ?? openCloseContext.defaultResult()
             canOpen = result.canOpen()
             canClose = result.canClose()
         } else {
@@ -652,12 +843,21 @@ class InlineParserImpl <: InlineParser & InlineParserState {
     }
 
     private func processDelimiters(stackBottom: ?Delimiter): Unit {
+        if (lastDelimiter.isNone()) {
+            return
+        }
         // Keep track of the bottom of each kind of opener to have a lower bound on search. The key
         // also distinguishes by the length of the closer run modulo 3 and whether it can open,
         // because those influence whether a particular opener is rejected by the "multiple of 3"
         // rule (see EmphasisDelimiterProcessor). Without that distinction a single rejected opener
         // would have to be rescanned by every following closer, which is quadratic.
-        var openersBottom: HashMap<DelimiterSearchKey, Delimiter> = HashMap<DelimiterSearchKey, Delimiter>()
+        if (openersBottomArr.size == 0) {
+            openersBottomArr = Array<?Delimiter>(768, repeat: None)
+            openersBottomGen = Array<Int64>(768, repeat: 0)
+        }
+        openersBottomCurGen++
+        let curGen = openersBottomCurGen
+        var openersBottom: ?HashMap<DelimiterSearchKey, Delimiter> = None
 
         // find first closer above stackBottom:
         var closerOption: ?Delimiter = lastDelimiter
@@ -668,21 +868,53 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         while (let Some(closer) <- closerOption) {
             let delimiterChar: Rune = closer.delimiterChar
 
-            var delimiterProcessor: ?DelimiterProcessor = delimiterProcessors.get(delimiterChar)
+            let code = Int64(UInt32(delimiterChar))
+            var delimiterProcessor: ?DelimiterProcessor = if (code < 128) {
+                delimiterProcessorArr[code]
+            } else {
+                delimiterProcessors.get(delimiterChar)
+            }
+            let emphasisProcessor: ?EmphasisDelimiterProcessor = if (!hasCustomOpenClose) {
+                if (code < 128) {
+                    emphasisProcessorArr[code]
+                } else {
+                    emphasisProcessors.get(delimiterChar)
+                }
+            } else {
+                Option<EmphasisDelimiterProcessor>.None
+            }
             if (!closer.canClose() || delimiterProcessor.isNone()) {
                 closerOption = closer.next
                 continue
             }
 
-            let searchKey = DelimiterSearchKey(delimiterChar,
-                closer.getOriginalLength() % 3 + (if (closer.canOpen()) {
-                    3
+            let caseNumber = closer.getOriginalLength() % 3 + (if (closer.canOpen()) {
+                3
+            } else {
+                0
+            })
+            let arrIndex = if (code < 128) {
+                code * 6 + caseNumber
+            } else {
+                -1
+            }
+            let openerBottom: ?Delimiter = if (arrIndex >= 0) {
+                if (openersBottomGen[arrIndex] == curGen) {
+                    openersBottomArr[arrIndex]
                 } else {
-                    0
-                }))
-            let openerBottom: ?Delimiter = openersBottom.get(searchKey)
+                    None
+                }
+            } else if (let Some(map) <- openersBottom) {
+                map.get(DelimiterSearchKey(delimiterChar, caseNumber))
+            } else {
+                None
+            }
 
-            let openingDelimiterChar: Rune = delimiterProcessor.getOrThrow().getOpeningCharacter()
+            let openingDelimiterChar: Rune = if (emphasisProcessor.isSome()) {
+                delimiterChar
+            } else {
+                delimiterProcessor.getOrThrow().getOpeningCharacter()
+            }
 
             // Found delimiter closer. Now look back for first matching opener.
             var usedDelims: Int64 = 0
@@ -696,11 +928,11 @@ class InlineParserImpl <: InlineParser & InlineParserState {
             var scanBoundary: Text = closer.getCloser()
             var contentDepth: Int = 0
             var openerOption: ?Delimiter = closer.previous
-            while (let Some(opener) <- openerOption && stackBottom != opener && (openerBottom.isNone() ||
-                    openerBottom.getOrThrow() != opener)) { /*cjlint-ignore !G.EXP.03 */
+            while (let Some(opener) <- openerOption && stackBottom != opener &&
+                    (openerBottom.isNone() || openerBottom.getOrThrow() != opener)) {
                 if (limitInlineNesting) {
                     let segmentDepth = nestingDepthOfSiblings(opener.getOpener().getNext(), scanBoundary)
-                    if (contentDepth < segmentDepth) {
+                    if (segmentDepth > contentDepth) {
                         contentDepth = segmentDepth
                     }
                     scanBoundary = opener.getOpener()
@@ -711,7 +943,11 @@ class InlineParserImpl <: InlineParser & InlineParserState {
                     }
                 }
                 if (opener.canOpen() && opener.delimiterChar == openingDelimiterChar) {
-                    usedDelims = delimiterProcessor.getOrThrow().process(opener, closer)
+                    if (let Some(ep) <- emphasisProcessor) {
+                        usedDelims = ep.processFast(opener, closer, includeSourceSpans)
+                    } else {
+                        usedDelims = delimiterProcessor.getOrThrow().process(opener, closer)
+                    }
                     if (usedDelims > 0) {
                         openerFound = true
                         matchDepth = contentDepth + 1
@@ -728,7 +964,16 @@ class InlineParserImpl <: InlineParser & InlineParserState {
             if (!openerFound) {
                 // Set lower bound for future searches for openers.
                 if (let Some(previous) <- closer.previous) {
-                    openersBottom.add(searchKey, previous)
+                    if (arrIndex >= 0) {
+                        openersBottomArr[arrIndex] = Some<Delimiter>(previous)
+                        openersBottomGen[arrIndex] = curGen
+                    } else if (let Some(map) <- openersBottom) {
+                        map.add(DelimiterSearchKey(delimiterChar, caseNumber), previous)
+                    } else {
+                        let map = HashMap<DelimiterSearchKey, Delimiter>()
+                        map.add(DelimiterSearchKey(delimiterChar, caseNumber), previous)
+                        openersBottom = Some<HashMap<DelimiterSearchKey, Delimiter>>(map)
+                    }
                 }
                 if (!closer.canOpen()) {
                     // We can remove a closer that can't be an opener,
@@ -847,9 +1092,21 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         }
     }
 
+    private var mergeParents: ArrayList<Node> = ArrayList<Node>()
+
+    // openersBottom 的 ASCII 快速路径：用 (字符码 * 6 + caseNumber) 索引，配合 generation 标记避免每次清零。
+    private var openersBottomArr: Array<?Delimiter> = Array<?Delimiter>(0, repeat: None)
+    private var openersBottomGen: Array<Int64> = Array<Int64>(0, repeat: 0)
+    private var openersBottomCurGen: Int64 = 0
+
     private func mergeChildTextNodes(node: Node): Unit {
         // No children, no need for merging
-        if (node.getFirstChild().isNone()) {
+        let firstOpt = node.getFirstChild()
+        if (firstOpt.isNone()) {
+            return
+        }
+        let first = firstOpt.getOrThrow()
+        if (!first.getFirstChild().isSome() && node.getLastChild().getOrThrow() == first) {
             return
         }
 
@@ -857,7 +1114,10 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         // descendants. An explicit stack is used rather than recursion so that deeply nested
         // inline content (e.g. thousands of nested images or emphasis) cannot overflow the call
         // stack, and so that each node is visited a constant number of times.
-        let parents: ArrayList<Node> = ArrayList<Node>()
+        let parents = mergeParents
+        if (!parents.isEmpty()) {
+            parents.clear()
+        }
         parents.add(node)
         while (!parents.isEmpty()) {
             mergeTextNodesInclusive(parents.remove(at: parents.size - 1), parents)
@@ -872,12 +1132,14 @@ class InlineParserImpl <: InlineParser & InlineParserState {
         var nodeOption: ?Node = parent.getFirstChild()
         let toNode: ?Node = parent.getLastChild()
         while (let Some(node) <- nodeOption) {
-            if (let Some(text: Text) <- nodeOption) {
-                if (first.isNone()) {
-                    first = text
+            if (node.getFastKind() == 1) {
+                if (let Some(text: Text) <- nodeOption) {
+                    if (first.isNone()) {
+                        first = text
+                    }
+                    length += text.getLiteral().size
+                    last = text
                 }
-                length += text.getLiteral().size
-                last = text
             } else {
                 mergeIfNeeded(first, last, length)
                 first = Option<Text>.None

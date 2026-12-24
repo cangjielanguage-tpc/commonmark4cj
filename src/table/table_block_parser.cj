@@ -128,6 +128,34 @@ class TableBlockParser <: AbstractBlockParser {
             var nonSpaceEnd = Characters.skipSpaceTabBackwards(row, row.size - 1, cellStart)
             cellEnd = nonSpaceEnd + 1
         }
+        // 无转义反斜杠时直接按字节切分并切片，避免逐字节 ArrayList 与回填转换
+        var hasBackslash = false
+        var k = cellStart
+        while (k < cellEnd) {
+            if (row[k] == b'\\') {
+                hasBackslash = true
+                break
+            }
+            k++
+        }
+        if (!hasBackslash) {
+            let fastCells = ArrayList<SourceLine>()
+            var start = cellStart
+            var i = cellStart
+            while (i < cellEnd) {
+                if (row[i] == b'|') {
+                    let content = row[start..i]
+                    fastCells.add(SourceLine.of(content, line.substring(start, i).getSourceSpan()))
+                    start = i + 1
+                }
+                i++
+            }
+            if (start < cellEnd) {
+                let content = row[start..cellEnd]
+                fastCells.add(SourceLine.of(content, line.substring(start, row.size).getSourceSpan()))
+            }
+            return fastCells
+        }
         var cells: ArrayList<SourceLine> = ArrayList()
         var sb: ArrayList<Byte> = ArrayList()
         var i: Int64 = cellStart
@@ -246,7 +274,20 @@ class TableBlockParser <: AbstractBlockParser {
 }
 
 class TableBlockFactory <: AbstractBlockParserFactory {
+    public func getFastStartKind(): Int64 {
+        return 13
+    }
+
     public func tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): ?BlockStart {
+        let currentLine = state.getLine().getContent()
+        let idx = state.getNextNonSpaceIndex()
+        if (idx >= currentLine.size) {
+            return BlockStart.none()
+        }
+        let first = currentLine[idx]
+        if (first != b'|' && first != b'-' && first != b':') {
+            return BlockStart.none()
+        }
         let paragraphLines = matchedBlockParser.getParagraphLines().getLines()
         if (paragraphLines.size >= 1 && paragraphLines.last.getOrThrow().getContent().contains('|')) {
             let line = state.getLine()

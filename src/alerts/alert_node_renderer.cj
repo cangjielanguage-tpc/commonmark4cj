@@ -6,8 +6,10 @@ abstract class AlertNodeRenderer <: NodeRenderer {
     }
 
     public override func render(node: Node): Unit {
-        if (let alert: Alert <- node) {
-            renderAlert(alert)
+        if (node.getFastKind() == 121) {
+            if (let alert: Alert <- node) {
+                renderAlert(alert)
+            }
         }
     }
 
@@ -22,7 +24,7 @@ abstract class AlertNodeRenderer <: NodeRenderer {
         while (let Some(v) <- node) {
             let next = v.getNext()
             // AlertTitle is rendered separately from other nodes.
-            if (!(v is AlertTitle)) {
+            if (v.getFastKind() != 122) {
                 renderNode(v)
             }
             node = next

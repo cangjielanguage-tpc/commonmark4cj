@@ -12,6 +12,10 @@ public abstract class InsNodeRenderer <: NodeRenderer {
  * An ins node containing text and other inline nodes as children.
  */
 public class Ins <: CustomNode & Delimited {
+    public init() {
+        this.fastKind = 132
+    }
+
     public override func getOpeningDelimiter(): ?String {
         return "++"
     }
@@ -46,16 +50,22 @@ class InsDelimiterProcessor <: DelimiterProcessor {
             // Wrap nodes between delimiters in ins.
             let ins = Ins()
 
-            let sourceSpans = SourceSpans()
-            sourceSpans.addAllFromTexts(openingRun.getOpeners(2))
+            if (!opener.getSourceSpans().isEmpty()) {
+                let sourceSpans = SourceSpans()
+                sourceSpans.addAllFromTexts(openingRun.getOpeners(2))
 
-            for (node in Nodes.between(opener, closingRun.getCloser())) {
-                ins.appendChild(node)
-                sourceSpans.addAll(node.getSourceSpans())
+                for (node in Nodes.between(opener, closingRun.getCloser())) {
+                    ins.appendChild(node)
+                    sourceSpans.addAll(node.getSourceSpans())
+                }
+
+                sourceSpans.addAllFromTexts(closingRun.getClosers(2))
+                ins.setSourceSpans(sourceSpans.getSourceSpans())
+            } else {
+                for (node in Nodes.between(opener, closingRun.getCloser())) {
+                    ins.appendChild(node)
+                }
             }
-
-            sourceSpans.addAllFromTexts(closingRun.getClosers(2))
-            ins.setSourceSpans(sourceSpans.getSourceSpans())
 
             opener.insertAfter(ins)
 

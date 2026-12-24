@@ -16,7 +16,17 @@ public class EntityInlineParser <: InlineContentParser {
 
     // @Override
     public func tryParse(inlineParserState: InlineParserState): ParsedInline {
-        let scanner: Scanner = inlineParserState.getScanner()
+        if (let Some(v) <- tryParseFastImpl(inlineParserState.getScanner())) {
+            return v
+        }
+        return ParsedInline.none()
+    }
+
+    func tryParseFast(ip: InlineParserImpl): ?ParsedInlineImpl {
+        return tryParseFastImpl(ip.getScanner())
+    }
+
+    private func tryParseFastImpl(scanner: Scanner): ?ParsedInlineImpl {
         let start: SourcePosition = scanner.position()
         // Skip `&`
         scanner.next()
@@ -43,12 +53,12 @@ public class EntityInlineParser <: InlineContentParser {
             }
         }
 
-        return ParsedInline.none()
+        return None
     }
 
-    private func entity(scanner: Scanner, start: SourcePosition): ParsedInline {
-        let text: String = scanner.getSource(start, scanner.position()).getContent()
-        return ParsedInline.of(Text(Html5Entities.entityToString(text)), scanner.position())
+    private func entity(scanner: Scanner, start: SourcePosition): ?ParsedInlineImpl {
+        let text: String = scanner.getSourceContent(start, scanner.position())
+        return Some(ParsedInlineImpl(Text(Html5Entities.entityToString(text)), scanner.position()))
     }
 }
 

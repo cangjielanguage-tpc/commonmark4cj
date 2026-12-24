@@ -4,7 +4,7 @@ package commonmark4cj.commonmark
  * A set of lines ({@link SourceLine}) from the input source.
  */
 public class SourceLines {
-    private let lines: ArrayList<SourceLine> = ArrayList()
+    private var lines: ArrayList<SourceLine> = ArrayList()
 
     public static func empty(): SourceLines {
         return SourceLines()
@@ -19,7 +19,16 @@ public class SourceLines {
     @Frozen
     public static func of(sourceLines: ArrayList<SourceLine>): SourceLines {
         let result: SourceLines = SourceLines()
-        result.lines.add(all: sourceLines)
+        for (line in sourceLines) {
+            result.lines.add(line)
+        }
+        return result
+    }
+
+    // 内部共享底层列表，调用方需保证不再修改传入列表（性能优化，避免逐段落复制）
+    static func ofShared(sourceLines: ArrayList<SourceLine>): SourceLines {
+        let result: SourceLines = SourceLines()
+        result.lines = sourceLines
         return result
     }
 
@@ -37,6 +46,12 @@ public class SourceLines {
     }
 
     public func getContent(): String {
+        if (lines.size == 0) {
+            return ""
+        }
+        if (lines.size == 1) {
+            return lines[0].getContent()
+        }
         let sb: StringBuilder = StringBuilder()
         for (i in 0..lines.size) {
             if (i != 0) {
@@ -45,6 +60,15 @@ public class SourceLines {
             sb.append(lines[i].getContent())
         }
         return sb.toString()
+    }
+
+    public func hasSourceSpans(): Bool {
+        for (line in lines) {
+            if (line.getSourceSpan().isSome()) {
+                return true
+            }
+        }
+        return false
     }
 
     @Frozen

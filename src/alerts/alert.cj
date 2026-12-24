@@ -13,6 +13,7 @@ public class Alert <: CustomBlock {
 
     public init(alertType: String) {
         this.alertType = alertType
+        this.fastKind = 121
     }
 
     public func getType(): String {
@@ -47,6 +48,10 @@ public class Alert <: CustomBlock {
  * When present, an [AlertTitle] is always the first child of an [Alert].
  */
 public class AlertTitle <: CustomNode {
+    public init() {
+        this.fastKind = 122
+    }
+
     public override func getNodeType(): NodeType {
         return AlertTitleType
     }

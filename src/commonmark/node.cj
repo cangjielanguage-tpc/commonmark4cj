@@ -9,26 +9,43 @@ public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
     // Nesting depth tracked by InlineParserImpl when Parser.Builder.maxInlineNesting is in
     // effect; package-internal bookkeeping, not part of the public API.
     var nestingDepth: Int = 0
+    internal var isCustomRender: Bool = false
+    internal var cachedNodeType: String = ""
+    internal var sourceSizeHint: Int64 = 0
+    protected var fastKind: Int64 = 0
+
+    @Frozen
+    public func getFastKind(): Int64 {
+        return fastKind
+    }
 
     public open func accept(visitor: Visitor): Unit
 
+    protected open func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.renderUnknown(this)
+    }
+
+    internal func dispatchFastRender(renderer: FastHtmlNodeRenderer): Unit {
+        fastRender(renderer)
+    }
+
     @Frozen
-    public open func getNext(): ?Node {
+    public func getNext(): ?Node {
         return next
     }
 
     @Frozen
-    public open func getPrevious(): ?Node {
+    public func getPrevious(): ?Node {
         return prev
     }
 
     @Frozen
-    public open func getFirstChild(): ?Node {
+    public func getFirstChild(): ?Node {
         return firstChild
     }
 
     @Frozen
-    public open func getLastChild(): ?Node {
+    public func getLastChild(): ?Node {
         return lastChild
     }
 
@@ -38,45 +55,52 @@ public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
     }
 
     @Frozen
-    protected open func setParent(parent: ?Node): Unit {
+    internal func getParentFast(): ?Node {
+        return parent
+    }
+
+    @Frozen
+    protected func setParent(parent: ?Node): Unit {
         this.parent = parent
     }
 
     @Frozen
-    protected open func setPrevious(prev: ?Node): Unit {
+    protected func setPrevious(prev: ?Node): Unit {
         this.prev = prev
     }
 
     @Frozen
-    protected open func setNext(next: ?Node): Unit {
+    protected func setNext(next: ?Node): Unit {
         this.next = next
     }
 
     @Frozen
-    protected open func setFirstChild(firstChild: ?Node): Unit {
+    protected func setFirstChild(firstChild: ?Node): Unit {
         this.firstChild = firstChild
     }
 
     @Frozen
-    protected open func setLastChild(lastChild: ?Node): Unit {
+    protected func setLastChild(lastChild: ?Node): Unit {
         this.lastChild = lastChild
     }
 
     @Frozen
-    public open func appendChild(child: Node): Unit {
-        child.unlink()
-        child.setParent(this)
-        if (this.lastChild.isSome()) {
-            this.lastChild.getOrThrow().next = child
-            child.prev = this.lastChild
-            this.lastChild = child
+    public func appendChild(child: Node): Unit {
+        if (child.parent.isSome() || child.prev.isSome() || child.next.isSome()) {
+            child.unlink()
+        }
+        child.parent = Some<Node>(this)
+        if (let Some(last) <- this.lastChild) {
+            last.next = Some<Node>(child)
+            child.prev = Some<Node>(last)
+            this.lastChild = Some<Node>(child)
         } else {
-            this.firstChild = child
-            this.lastChild = child
+            this.firstChild = Some<Node>(child)
+            this.lastChild = Some<Node>(child)
         }
     }
 
-    public open func prependChild(child: Node): Unit {
+    public func prependChild(child: Node): Unit {
         child.unlink()
         child.setParent(this)
         if (this.firstChild.isSome()) {
@@ -89,7 +113,7 @@ public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
         }
     }
 
-    public open func unlink(): Unit {
+    public func unlink(): Unit {
         if (this.prev.isSome()) {
             this.prev.getOrThrow().next = this.next
         } else if (this.parent.isSome()) {
@@ -105,7 +129,7 @@ public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
         this.prev = Option<Node>.None
     }
 
-    public open func insertAfter(sibling: Node): Unit {
+    public func insertAfter(sibling: Node): Unit {
         sibling.unlink()
         sibling.next = this.next
         if (sibling.next.isSome()) {
@@ -119,7 +143,7 @@ public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
         }
     }
 
-    public open func insertBefore(sibling: Node): Unit {
+    public func insertBefore(sibling: Node): Unit {
         sibling.unlink()
         sibling.prev = this.prev
         if (sibling.prev.isSome()) {
@@ -149,7 +173,7 @@ public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
         return !refEq(this, other)
     }
 
-    public open func hashCode(): Int {
+    public func hashCode(): Int {
         return "${this}${getParent()}${getPrevious()}${getNext()}${getFirstChild()}${getLastChild()}".hashCode()
     }
 }
@@ -159,17 +183,22 @@ public open class Text <: Node & Equatable<Text> {
 
     public init(literal: String) {
         this.literal = literal
+        this.fastKind = 1
     }
 
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
     }
 
-    public open func getLiteral(): String {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitText(this)
+    }
+
+    public func getLiteral(): String {
         return literal
     }
 
-    public open func setLiteral(literal: String): Unit {
+    public func setLiteral(literal: String): Unit {
         this.literal = literal
     }
 
@@ -201,11 +230,15 @@ public open class HtmlInline <: Node {
         visitor.visit(this)
     }
 
-    public open func getLiteral(): String {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitHtmlInline(this)
+    }
+
+    public func getLiteral(): String {
         return literal
     }
 
-    public open func setLiteral(literal: String): Unit {
+    public func setLiteral(literal: String): Unit {
         this.literal = literal
     }
 
@@ -215,6 +248,10 @@ public open class HtmlInline <: Node {
 }
 
 public abstract class CustomNode <: Node {
+    public init() {
+        this.isCustomRender = true
+    }
+
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
     }
@@ -233,19 +270,23 @@ public open class Image <: Node {
         visitor.visit(this)
     }
 
-    public open func getDestination(): String {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitImage(this)
+    }
+
+    public func getDestination(): String {
         return destination
     }
 
-    public open func setDestination(destination: String): Unit {
+    public func setDestination(destination: String): Unit {
         this.destination = destination
     }
 
-    public open func getTitle(): ?String {
+    public func getTitle(): ?String {
         return title
     }
 
-    public open func setTitle(title: String): Unit {
+    public func setTitle(title: String): Unit {
         this.title = title
     }
 
@@ -269,11 +310,15 @@ public open class Code <: Node {
         visitor.visit(this)
     }
 
-    public open func getLiteral(): String {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitCode(this)
+    }
+
+    public func getLiteral(): String {
         return literal
     }
 
-    public open func setLiteral(literal: String): Unit {
+    public func setLiteral(literal: String): Unit {
         this.literal = literal
     }
 
@@ -287,6 +332,10 @@ public open class HardLineBreak <: Node {
         visitor.visit(this)
     }
 
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitHardLineBreak(this)
+    }
+
     public open func getNodeType(): NodeType {
         return HardLineBreakType
     }
@@ -295,6 +344,10 @@ public open class HardLineBreak <: Node {
 public open class SoftLineBreak <: Node {
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
+    }
+
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitSoftLineBreak()
     }
 
     public open func getNodeType(): NodeType {
@@ -309,25 +362,30 @@ public open class Link <: Node {
     public init(destination: String, title: ?String) {
         this.destination = destination
         this.title = title
+        this.fastKind = 2
     }
 
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
     }
 
-    public open func getDestination(): String {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitLink(this)
+    }
+
+    public func getDestination(): String {
         return destination
     }
 
-    public open func setDestination(destination: String): Unit {
+    public func setDestination(destination: String): Unit {
         this.destination = destination
     }
 
-    public open func getTitle(): ?String {
+    public func getTitle(): ?String {
         return title
     }
 
-    public open func setTitle(title: String): Unit {
+    public func setTitle(title: String): Unit {
         this.title = title
     }
 
@@ -358,20 +416,24 @@ public open class StrongEmphasis <: Node & Delimited {
         this.delimiter = delimiter
     }
 
-    public open func setDelimiter(delimiter: String): Unit {
+    public func setDelimiter(delimiter: String): Unit {
         this.delimiter = delimiter
     }
 
-    public open func getOpeningDelimiter(): ?String {
+    public func getOpeningDelimiter(): ?String {
         return delimiter
     }
 
-    public open func getClosingDelimiter(): ?String {
+    public func getClosingDelimiter(): ?String {
         return delimiter
     }
 
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
+    }
+
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitStrongEmphasis(this)
     }
 
     public open func getNodeType(): NodeType {
@@ -388,20 +450,24 @@ public open class Emphasis <: Node & Delimited {
         this.delimiter = delimiter
     }
 
-    public open func setDelimiter(delimiter: String): Unit {
+    public func setDelimiter(delimiter: String): Unit {
         this.delimiter = delimiter
     }
 
-    public open func getOpeningDelimiter(): ?String {
+    public func getOpeningDelimiter(): ?String {
         return delimiter
     }
 
-    public open func getClosingDelimiter(): ?String {
+    public func getClosingDelimiter(): ?String {
         return delimiter
     }
 
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
+    }
+
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitEmphasis(this)
     }
 
     public open func getNodeType(): NodeType {

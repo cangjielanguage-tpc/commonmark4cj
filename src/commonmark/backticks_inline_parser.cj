@@ -16,9 +16,26 @@ public class BackticksInlineParser <: InlineContentParser {
      */
     private var scannedToEnd: Bool = false
 
+    internal func resetState(): Unit {
+        if (backtickPositions.size > 0) {
+            backtickPositions.clear()
+        }
+        scannedToEnd = false
+    }
+
     // @Override
     public func tryParse(inlineParserState: InlineParserState): ParsedInline {
-        let scanner: Scanner = inlineParserState.getScanner()
+        if (let Some(v) <- tryParseFastImpl(inlineParserState.getScanner())) {
+            return v
+        }
+        return ParsedInline.none()
+    }
+
+    func tryParseFast(ip: InlineParserImpl): ?ParsedInlineImpl {
+        return tryParseFastImpl(ip.getScanner())
+    }
+
+    private func tryParseFastImpl(scanner: Scanner): ?ParsedInlineImpl {
         let start: SourcePosition = scanner.position()
         let openingTicks: Int = scanner.matchMultiple(b'`')
         let afterOpening: SourcePosition = scanner.position()
@@ -27,8 +44,8 @@ public class BackticksInlineParser <: InlineContentParser {
             let potentialCloser: ?SourcePosition = backtickPositions.get(openingTicks)
             if (potentialCloser.isNone() || comparePositions(potentialCloser.getOrThrow(), start) <= 0) {
                 // No run of this length after this position, so this can't be a code span.
-                let text: Text = Text(scanner.getSource(start, afterOpening).getContent())
-                return ParsedInline.of(text, afterOpening)
+                let text: Text = Text(scanner.getSourceContent(start, afterOpening))
+                return Some(ParsedInlineImpl(text, afterOpening))
             }
         }
 
@@ -39,7 +56,7 @@ public class BackticksInlineParser <: InlineContentParser {
                 backtickPositions.add(count, beforeClosing)
             }
             if (count == openingTicks) {
-                var content: String = scanner.getSource(afterOpening, beforeClosing).getContent()
+                var content: String = scanner.getSourceContent(afterOpening, beforeClosing)
                 content = content.replace('\n', ' ')
 
                 // spec: If the resulting string both begins and ends with a space character, but does not consist
@@ -50,16 +67,15 @@ public class BackticksInlineParser <: InlineContentParser {
                 }
 
                 let node: Code = Code(content)
-                return ParsedInline.of(node, scanner.position())
+                return Some(ParsedInlineImpl(node, scanner.position()))
             }
         }
 
         scannedToEnd = true
 
         // If we got here, we didn't find a matching closing backtick sequence.
-        let source: SourceLines = scanner.getSource(start, afterOpening)
-        let text: Text = Text(source.getContent())
-        return ParsedInline.of(text, afterOpening)
+        let text: Text = Text(scanner.getSourceContent(start, afterOpening))
+        return Some(ParsedInlineImpl(text, afterOpening))
     }
 
     private func comparePositions(a: SourcePosition, b: SourcePosition): Int {

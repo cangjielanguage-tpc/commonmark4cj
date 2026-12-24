@@ -11,17 +11,31 @@ func renderChildren(parent: Node, render: (Node) -> Unit): Unit {
 class StrikethroughHtmlNodeRenderer <: StrikethroughNodeRenderer {
     private let context: HtmlNodeRendererContext
     private let html: HtmlWriter
+    private let extendDel: Bool
 
     public init(context: HtmlNodeRendererContext) {
         this.context = context
         this.html = context.getWriter()
+        this.extendDel = context.mayHaveAttributeProviders("del")
     }
 
     public override func render(node: Node): Unit {
-        let attributes: Attributes = context.extendAttributes(node, "del", Attributes())
-        html.tag("del", attributes)
-        renderChildren(node, {v: Node => context.render(v)})
-        html.tag("/del")
+        if (extendDel) {
+            let attributes: Attributes = context.extendAttributes(node, "del", Attributes())
+            if (attributes.isEmpty()) {
+                html.raw("<del>")
+            } else {
+                html.tag("del", attributes)
+            }
+        } else {
+            html.raw("<del>")
+        }
+        var child = node.getFirstChild()
+        while (let Some(v) <- child) {
+            child = v.getNext()
+            context.render(v)
+        }
+        html.raw("</del>")
     }
 }
 

@@ -47,10 +47,12 @@ class TaskListItemMarkdownNodeRendererFactory <: MarkdownNodeRendererFactory {
 class TaskListItemHtmlNodeRenderer <: NodeRenderer {
     private let context: HtmlNodeRendererContext
     private let html: HtmlWriter
+    private let extendInput: Bool
 
     public init(context: HtmlNodeRendererContext) {
         this.context = context
         this.html = context.getWriter()
+        this.extendInput = context.mayHaveAttributeProviders("input")
     }
 
     public override func getNodeTypes(): HashSet<NodeType> {
@@ -65,10 +67,18 @@ class TaskListItemHtmlNodeRenderer <: NodeRenderer {
             if (marker.isChecked()) {
                 attributes.put("checked", "")
             }
-            html.tag("input", context.extendAttributes(node, "input", attributes))
+            if (extendInput) {
+                html.tag("input", context.extendAttributes(node, "input", attributes))
+            } else {
+                html.tag("input", attributes)
+            }
             // Add a space after the input tag (as the next text node has been trimmed)
             html.text(" ")
-            renderChildren(node, {v: Node => context.render(v)})
+            var child = node.getFirstChild()
+            while (let Some(v) <- child) {
+                child = v.getNext()
+                context.render(v)
+            }
         }
     }
 }

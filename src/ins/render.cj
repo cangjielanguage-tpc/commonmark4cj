@@ -11,17 +11,31 @@ func renderChildren(parent: Node, render: (Node) -> Unit): Unit {
 class InsHtmlNodeRenderer <: InsNodeRenderer {
     private let context: HtmlNodeRendererContext
     private let html: HtmlWriter
+    private let extendIns: Bool
 
     public init(context: HtmlNodeRendererContext) {
         this.context = context
         this.html = context.getWriter()
+        this.extendIns = context.mayHaveAttributeProviders("ins")
     }
 
     public override func render(node: Node): Unit {
-        let attributes: Attributes = context.extendAttributes(node, "ins", Attributes())
-        html.tag("ins", attributes)
-        renderChildren(node, {v: Node => context.render(v)})
-        html.tag("/ins")
+        if (extendIns) {
+            let attributes: Attributes = context.extendAttributes(node, "ins", Attributes())
+            if (attributes.isEmpty()) {
+                html.raw("<ins>")
+            } else {
+                html.tag("ins", attributes)
+            }
+        } else {
+            html.raw("<ins>")
+        }
+        var child = node.getFirstChild()
+        while (let Some(v) <- child) {
+            child = v.getNext()
+            context.render(v)
+        }
+        html.raw("</ins>")
     }
 }
 

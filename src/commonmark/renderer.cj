@@ -54,17 +54,25 @@ class NodeRendererMap {
     private let renderers: HashMap<NodeType, NodeRenderer> = HashMap<NodeType, NodeRenderer>()
 
     public func add(nodeRenderer: NodeRenderer): Unit {
+        add(nodeRenderer, nodeRenderer.getNodeTypes())
+    }
+
+    public func add(nodeRenderer: NodeRenderer, nodeTypes: HashSet<NodeType>): Unit {
         nodeRenderers.add(nodeRenderer)
-        for (nodeType in nodeRenderer.getNodeTypes()) {
+        for (nodeType in nodeTypes) {
             // Overwrite existing renderer
             renderers.add(nodeType, nodeRenderer)
         }
     }
 
     public func render(node: Node): Unit {
-        let nodeRenderer: ?NodeRenderer = renderers.get(node.getNodeType())
-        if (nodeRenderer.isSome()) {
-            nodeRenderer?.render(node)
+        var nodeType = node.cachedNodeType
+        if (nodeType.size == 0) {
+            nodeType = node.getNodeType()
+            node.cachedNodeType = nodeType
+        }
+        if (let Some(nodeRenderer) <- renderers.get(nodeType)) {
+            nodeRenderer.render(node)
         }
     }
 

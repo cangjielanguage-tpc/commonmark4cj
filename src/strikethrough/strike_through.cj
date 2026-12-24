@@ -14,7 +14,9 @@ public abstract class StrikethroughNodeRenderer <: NodeRenderer {
 public class Strikethrough <: CustomNode & Delimited {
     // private static let DELIMITER: String = "~~"
 
-    public Strikethrough(let delimiter: String) {}
+    public Strikethrough(let delimiter: String) {
+        this.fastKind = 131
+    }
 
     public override func getOpeningDelimiter(): ?String {
         return delimiter
@@ -68,16 +70,22 @@ class StrikethroughDelimiterProcessor <: DelimiterProcessor {
             }
             let strikethrough = Strikethrough(delimiter)
 
-            let sourceSpans = SourceSpans()
-            sourceSpans.addAllFromTexts(openingRun.getOpeners(openingRun.getLength()))
+            if (!opener.getSourceSpans().isEmpty()) {
+                let sourceSpans = SourceSpans()
+                sourceSpans.addAllFromTexts(openingRun.getOpeners(openingRun.getLength()))
 
-            for (node in Nodes.between(opener, closingRun.getCloser())) {
-                strikethrough.appendChild(node)
-                sourceSpans.addAll(node.getSourceSpans())
+                for (node in Nodes.between(opener, closingRun.getCloser())) {
+                    strikethrough.appendChild(node)
+                    sourceSpans.addAll(node.getSourceSpans())
+                }
+
+                sourceSpans.addAllFromTexts(closingRun.getClosers(closingRun.getLength()))
+                strikethrough.setSourceSpans(sourceSpans.getSourceSpans())
+            } else {
+                for (node in Nodes.between(opener, closingRun.getCloser())) {
+                    strikethrough.appendChild(node)
+                }
             }
-
-            sourceSpans.addAllFromTexts(closingRun.getClosers(closingRun.getLength()))
-            strikethrough.setSourceSpans(sourceSpans.getSourceSpans())
 
             opener.insertAfter(strikethrough)
 

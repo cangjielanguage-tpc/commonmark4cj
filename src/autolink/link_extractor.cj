@@ -5,29 +5,55 @@ package commonmark4cj.autolink
  * scanners can work on characters while spans remain usable as Cangjie String/SourceSpan indices.
  */
 class AutolinkInput {
-    let runes: Array<Rune>
-    let byteOffsets: Array<Int>
+    private let asciiBytes: ?Array<Byte>
+    private let runes: ?Array<Rune>
+    private let byteOffsets: ?Array<Int>
     let length: Int
 
     init(input: String) {
-        this.runes = input.toRuneArray()
-        this.length = runes.size
-        let offsets = Array<Int>(runes.size + 1, repeat: 0)
-        var offset = 0
-        for (i in 0..runes.size) {
-            offsets[i] = offset
-            offset += utf8Length(runes[i])
+        let raw: Array<Byte> = unsafe { input.rawData() }
+        let n = raw.size
+        var isAscii = true
+        for (i in 0..n) {
+            if (raw[i] >= 0x80) {
+                isAscii = false
+                break
+            }
         }
-        offsets[runes.size] = offset
-        this.byteOffsets = offsets
+        if (isAscii) {
+            this.asciiBytes = Some(raw)
+            this.runes = None
+            this.byteOffsets = None
+            this.length = n
+        } else {
+            let rs = input.toRuneArray()
+            this.asciiBytes = None
+            this.runes = Some(rs)
+            this.length = rs.size
+            let offsets = Array<Int>(rs.size + 1, repeat: 0)
+            var offset = 0
+            for (i in 0..rs.size) {
+                offsets[i] = offset
+                offset += utf8Length(rs[i])
+            }
+            offsets[rs.size] = offset
+            this.byteOffsets = Some(offsets)
+        }
     }
 
+    @Frozen
     func runeAt(index: Int): Rune {
-        return runes[index]
+        if (let Some(bytes) <- asciiBytes) {
+            return Rune(UInt32(bytes[index]))
+        }
+        return runes.getOrThrow()[index]
     }
 
     func byteOffset(runeIndex: Int): Int {
-        return byteOffsets[runeIndex]
+        if (let Some(offsets) <- byteOffsets) {
+            return offsets[runeIndex]
+        }
+        return runeIndex
     }
 }
 
@@ -490,31 +516,65 @@ class LinkExtractor {
         return spans
     }
 
+    func mightContainLink(input: String): Bool {
+        let arr: Array<Byte> = unsafe { input.rawData() }
+        let n = arr.size
+        let checkUrl = urlScanner.isSome()
+        let checkEmail = emailScanner.isSome()
+        let checkWww = wwwScanner.isSome()
+        var i = 0
+        while (i < n) {
+            let b = arr[i]
+            if (checkEmail && b == b'@') {
+                return true
+            }
+            if (checkUrl && b == b':' && i + 2 < n && arr[i + 1] == b'/' && arr[i + 2] == b'/') {
+                return true
+            }
+            if (checkWww && b == b'w' && i + 4 < n && arr[i + 1] == b'w' && arr[i + 2] == b'w' && arr[i + 3] == b'.') {
+                return true
+            }
+            i++
+        }
+        return false
+    }
+
     private func extractLinks(input: AutolinkInput): ArrayList<LinkMatch> {
         let matches = ArrayList<LinkMatch>()
         var index = 0
         var rewindIndex = 0
         while (index < input.length) {
-            let scanner = trigger(input.runeAt(index))
-            if (let Some(s) <- scanner) {
-                if (let Some(linkMatch) <- s.scan(input, index, rewindIndex)) {
-                    matches.add(linkMatch)
-                    index = linkMatch.endIndex
-                    rewindIndex = index
-                    continue
+            let c = input.runeAt(index)
+            if (c == r':') {
+                if (let Some(s) <- urlScanner) {
+                    if (let Some(linkMatch) <- s.scan(input, index, rewindIndex)) {
+                        matches.add(linkMatch)
+                        index = linkMatch.endIndex
+                        rewindIndex = index
+                        continue
+                    }
+                }
+            } else if (c == r'@') {
+                if (let Some(s) <- emailScanner) {
+                    if (let Some(linkMatch) <- s.scan(input, index, rewindIndex)) {
+                        matches.add(linkMatch)
+                        index = linkMatch.endIndex
+                        rewindIndex = index
+                        continue
+                    }
+                }
+            } else if (c == r'w') {
+                if (let Some(s) <- wwwScanner) {
+                    if (let Some(linkMatch) <- s.scan(input, index, rewindIndex)) {
+                        matches.add(linkMatch)
+                        index = linkMatch.endIndex
+                        rewindIndex = index
+                        continue
+                    }
                 }
             }
             index++
         }
         return matches
-    }
-
-    private func trigger(c: Rune): ?Scanner {
-        match (c) {
-            case r':' => return urlScanner
-            case r'@' => return emailScanner
-            case r'w' => return wwwScanner
-            case _ => return None
-        }
     }
 }

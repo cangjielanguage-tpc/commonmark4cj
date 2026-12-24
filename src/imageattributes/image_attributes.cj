@@ -10,6 +10,7 @@ public class ImageAttributes <: CustomNode & Delimited {
 
     public init(attributes: Attributes) {
         this.attributes = attributes
+        this.fastKind = 141
     }
 
     public override func getOpeningDelimiter(): ?String {

@@ -116,6 +116,14 @@ public interface BlockParser {
 public interface BlockParserFactory {
     @Frozen
     func tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): Option<BlockStart>
+
+    /**
+     * 可选优化钩子：返回内置快速触发类别（0 表示无），供解析器在调用 tryStart 前做廉价预筛。
+     * 仅当实现保证该类别语义与 tryStart 前置条件一致时才可返回非 0。
+     */
+    func getFastStartKind(): Int64 {
+        return 0
+    }
 }
 
 /**
@@ -294,6 +302,20 @@ class BlockQuoteParser <: AbstractBlockParser {
         var line = state.getLine().getContent()
         return state.getIndent() < Parsing.CODE_BLOCK_INDENT && index < line.size && line[index] == b'>'
     }
+
+    func fastTryContinue(dp: DocumentParser): Unit {
+        let nextNonSpace = dp.nextNonSpace
+        if (dp.indent < Parsing.CODE_BLOCK_INDENT && nextNonSpace < dp.lineSize &&
+            dp.lineBytes[nextNonSpace] == b'>') {
+            var newColumn = dp.column + dp.indent + 1
+            if (nextNonSpace + 1 < dp.lineSize &&
+                (dp.lineBytes[nextNonSpace + 1] == b' ' || dp.lineBytes[nextNonSpace + 1] == b'\t')) {
+                newColumn++
+            }
+            dp.contMatched = true
+            dp.contNewColumn = newColumn
+        }
+    }
 }
 
 public class BlockQuoteParserFactory <: BlockParserFactory {
@@ -311,6 +333,21 @@ public class BlockQuoteParserFactory <: BlockParserFactory {
             return BlockStart.none()
         }
     }
+
+    static func fastTryStart(dp: DocumentParser, _: OpenBlockParser): Option<BlockStartImpl> {
+        let nextNonSpace = dp.nextNonSpace
+        if (dp.indent < Parsing.CODE_BLOCK_INDENT && nextNonSpace < dp.lineSize &&
+            dp.lineBytes[nextNonSpace] == b'>') {
+            var newColumn = dp.column + dp.indent + 1
+            if (nextNonSpace + 1 < dp.lineSize &&
+                (dp.lineBytes[nextNonSpace + 1] == b' ' || dp.lineBytes[nextNonSpace + 1] == b'\t')) {
+                newColumn++
+            }
+            let open = OpenBlockParser.forBlockQuote(BlockQuoteParser())
+            return Some(BlockStartImpl.fastStart(open).fastAtColumn(newColumn))
+        }
+        return None
+    }
 }
 
 class BlockStartImpl <: BlockStart {
@@ -319,9 +356,30 @@ class BlockStartImpl <: BlockStart {
     private var newColumn: Int64 = -1
     private var replaceActiveBlockParserFlg: Bool = false
     private var replaceParagraphLines_ = 0
+    private var fastOpenParsers: ArrayList<OpenBlockParser> = ArrayList<OpenBlockParser>()
 
     public init(blockParsers: Array<AbstractBlockParser>) {
         this.blockParsers = blockParsers
+    }
+
+    static func fastStart(openParser: OpenBlockParser): BlockStartImpl {
+        let empty: Array<AbstractBlockParser> = []
+        let bs = BlockStartImpl(empty)
+        bs.fastOpenParsers.add(openParser)
+        return bs
+    }
+
+    func addOpenParser(openParser: OpenBlockParser): BlockStartImpl {
+        this.fastOpenParsers.add(openParser)
+        return this
+    }
+
+    func hasFastOpenParsers(): Bool {
+        return !fastOpenParsers.isEmpty()
+    }
+
+    func getFastOpenParsers(): ArrayList<OpenBlockParser> {
+        return fastOpenParsers
     }
 
     @Frozen
@@ -346,7 +404,17 @@ class BlockStartImpl <: BlockStart {
         return this
     }
 
+    func fastAtIndex(newIndex: Int64): BlockStartImpl {
+        this.newIndex = newIndex
+        return this
+    }
+
     public func atColumn(newColumn: Int64): BlockStart {
+        this.newColumn = newColumn
+        return this
+    }
+
+    func fastAtColumn(newColumn: Int64): BlockStartImpl {
         this.newColumn = newColumn
         return this
     }
@@ -360,6 +428,11 @@ class BlockStartImpl <: BlockStart {
         if (!(lines >= 1)) {
             throw IllegalArgumentException("Lines must be >= 1")
         }
+        this.replaceParagraphLines_ = lines
+        return this
+    }
+
+    func fastReplaceParagraphLines(lines: Int): BlockStartImpl {
         this.replaceParagraphLines_ = lines
         return this
     }
@@ -390,17 +463,21 @@ class DocumentBlockParser <: AbstractBlockParser {
     }
 
     public func addLine(_: SourceLine): Unit {}
+
+    func fastTryContinue(dp: DocumentParser): Unit {
+        dp.contMatched = true
+        dp.contNewIndex = dp.index
+    }
 }
 
 class FencedCodeBlockParser <: AbstractBlockParser {
     public var block: FencedCodeBlock = FencedCodeBlock()
 
     private var firstLine: ?String = None
-    private var otherLines: StringBuilder = StringBuilder(STRINGBUILDER_CAPACITY)
+    private var otherLines: ?ArrayList<String> = None
 
     public init(fenceChar: Rune, fenceLength: Int64, fenceIndent: Int64) {
         block.setFenceChar(fenceChar)
-        block.setFenceCharacter("${fenceChar}")
         block.setFenceLength(fenceLength)
         block.setOpeningFenceLength(fenceLength)
         block.setFenceIndent(fenceIndent)
@@ -431,55 +508,124 @@ class FencedCodeBlockParser <: AbstractBlockParser {
         return BlockContinue.atIndex(newIndex)
     }
 
+    func fastTryContinue(dp: DocumentParser): Unit {
+        let nextNonSpace = dp.nextNonSpace
+        var newIndex = dp.index
+        let line = dp.lineContent
+        if (dp.indent < Parsing.CODE_BLOCK_INDENT && nextNonSpace < dp.lineSize &&
+            dp.lineBytes[nextNonSpace] == UInt8(UInt32(block.getFenceChar())) && tryClosing(line, nextNonSpace)) {
+            dp.contMatched = true
+            dp.contFinalize = true
+            return
+        }
+        var i: Int64 = block.getFenceIndent()
+        while (i > 0 && newIndex < dp.lineSize && dp.lineBytes[newIndex] == b' ') {
+            newIndex++
+            i--
+        }
+        dp.contMatched = true
+        dp.contNewIndex = newIndex
+    }
+
     public func addLine(line: SourceLine): Unit {
         if (firstLine.isNone()) {
             firstLine = line.getContent()
+        } else if (let Some(lines) <- otherLines) {
+            lines.add(line.getContent())
         } else {
-            otherLines.append(line.getContent())
-            otherLines.append('\n')
+            let lines = ArrayList<String>()
+            lines.add(line.getContent())
+            otherLines = Some(lines)
         }
     }
 
     public func closeBlock(): Unit {
         // first line becomes info string
         block.setInfo(Escaping.unescapeString(firstLine.getOrThrow().trimAscii()))
-        block.setLiteral(otherLines.toString())
+        if (let Some(lines) <- otherLines) {
+            var total = 0
+            for (line in lines) {
+                total += line.size + 1
+            }
+            let out = Array<Byte>(total, repeat: 0)
+            var pos = 0
+            for (line in lines) {
+                let src = unsafe { line.rawData() }
+                if (src.size > 0) {
+                    src.copyTo(out, 0, pos, src.size)
+                    pos += src.size
+                }
+                out[pos] = b'\n'
+                pos++
+            }
+            block.setLiteral(unsafe { String.withRawData(out) })
+        } else {
+            block.setLiteral("")
+        }
     }
 
     @Frozen
     public static func checkOpener(line: String, index: Int64, indent: Int64): Option<FencedCodeBlockParser> {
         // The fence is only the run of the first character, the info string can start directly
         // after it with the other character (e.g. "```~" or "~~~`").
-        var length: Int64 = line.size
-        var backticks: Int64 = Characters.skip(b'`', line, index, length) - index
-        var tildes: Int64 = Characters.skip(b'~', line, index, length) - index
-        if (backticks >= 3) {
-            // spec: If the info string comes after a backtick fence, it may not contain any backtick characters.
-            if (Characters.find(b'`', line, index + backticks) != -1) {
-                return None
-            }
-            return FencedCodeBlockParser(r'`', backticks, indent)
-        } else if (tildes >= 3) {
-            // spec: Info strings for tilde code blocks can contain backticks and tildes
-            return FencedCodeBlockParser(r'~', tildes, indent)
-        } else {
+        let length: Int64 = line.size
+        if (index >= length) {
             return None
         }
+        let bytes = unsafe { line.rawData() }
+        let first = bytes[index]
+        if (first == b'`') {
+            var i = index
+            while (i < length && bytes[i] == b'`') {
+                i++
+            }
+            let backticks = i - index
+            if (backticks >= 3) {
+                // spec: If the info string comes after a backtick fence, it may not contain any backtick characters.
+                var j = i
+                while (j < length) {
+                    if (bytes[j] == b'`') {
+                        return None
+                    }
+                    j++
+                }
+                return FencedCodeBlockParser(r'`', backticks, indent)
+            }
+        } else if (first == b'~') {
+            var i = index
+            while (i < length && bytes[i] == b'~') {
+                i++
+            }
+            let tildes = i - index
+            if (tildes >= 3) {
+                // spec: Info strings for tilde code blocks can contain backticks and tildes
+                return FencedCodeBlockParser(r'~', tildes, indent)
+            }
+        }
+        return None
     }
 
     // spec: The content of the code block consists of all subsequent lines, until a closing code fence of the same type
     // as the code block began with (backticks or tildes), and with at least as many backticks or tildes as the opening
     // code fence.
     private func tryClosing(line: String, index: Int64): Bool {
-        var fenceChar: Byte = UInt8(UInt32(block.getFenceChar()))
-        var fenceLength: Int64 = block.getFenceLength()
-        var fences: Int64 = Characters.skip(fenceChar, line, index, line.size) - index
+        let fenceChar: Byte = UInt8(UInt32(block.getFenceChar()))
+        let fenceLength: Int64 = block.getFenceLength()
+        let bytes = unsafe { line.rawData() }
+        let length = line.size
+        var i = index
+        while (i < length && bytes[i] == fenceChar) {
+            i++
+        }
+        let fences = i - index
         if (fences < fenceLength) {
             return false
         }
         // spec: The closing code fence [...] may be followed only by spaces, which are ignored.
-        var after: Int64 = Characters.skipSpaceTab(line, index + fences, line.size)
-        if (after == line.size) {
+        while (i < length && (bytes[i] == b' ' || bytes[i] == b'\t')) {
+            i++
+        }
+        if (i == length) {
             block.setClosingFenceLength(fences)
             return true
         }
@@ -500,6 +646,28 @@ public class FencedCodeBlockParserFactory <: BlockParserFactory {
         match (blockParser) {
             case Some(value) => return BlockStart.of(value).atIndex(nextNonSpace + value.block.getFenceLength())
             case _ => return BlockStart.none()
+        }
+    }
+
+    static func fastTryStart(dp: DocumentParser, _: OpenBlockParser): Option<BlockStartImpl> {
+        let indent = dp.indent
+        if (indent >= Parsing.CODE_BLOCK_INDENT) {
+            return None
+        }
+        let nextNonSpace = dp.nextNonSpace
+        if (nextNonSpace >= dp.lineSize) {
+            return None
+        }
+        let first = dp.lineBytes[nextNonSpace]
+        if (first != b'`' && first != b'~') {
+            return None
+        }
+        let blockParser = FencedCodeBlockParser.checkOpener(dp.lineContent, nextNonSpace, indent)
+        match (blockParser) {
+            case Some(value) =>
+                let open = OpenBlockParser.forFenced(value)
+                return Some(BlockStartImpl.fastStart(open).fastAtIndex(nextNonSpace + value.block.getFenceLength()))
+            case _ => return None
         }
     }
 }
@@ -526,6 +694,10 @@ class HeadingParser <: AbstractBlockParser {
 
     public func parseInlines(inlineParser: InlineParser): Unit {
         inlineParser.parse(content, block)
+    }
+
+    func parseInlinesFast(ip: InlineParserImpl): Unit {
+        ip.parse(content, block)
     }
 
     // spec: An ATX heading consists of a string of characters, parsed as inline content, between an opening sequence of
@@ -642,6 +814,38 @@ public class HeadingParserFactory <: BlockParserFactory {
 
         return BlockStart.none()
     }
+
+    static func fastTryStart(dp: DocumentParser, matched: OpenBlockParser): Option<BlockStartImpl> {
+        if (dp.indent >= Parsing.CODE_BLOCK_INDENT) {
+            return None
+        }
+
+        let line = dp.lineContent
+        let nextNonSpace = dp.nextNonSpace
+        if (nextNonSpace < dp.lineSize && line[nextNonSpace] == b'#') {
+            let atxHeading = HeadingParser.getAtxHeading(dp.line.substring(nextNonSpace, dp.lineSize))
+            if (let Some(atxHeading) <- atxHeading) {
+                let open = OpenBlockParser.forHeading(atxHeading)
+                return Some(BlockStartImpl.fastStart(open).fastAtIndex(dp.lineSize))
+            }
+        }
+
+        let setextHeadingLevel = HeadingParser.getSetextHeadingLevel(line, nextNonSpace)
+        if (setextHeadingLevel > 0) {
+            let paragraph = if (let Some(p) <- matched.paragraph) {
+                p.getParagraphLines()
+            } else {
+                SourceLines.empty()
+            }
+            if (!paragraph.isEmpty()) {
+                let open = OpenBlockParser.forHeading(HeadingParser(setextHeadingLevel, paragraph))
+                return Some(BlockStartImpl.fastStart(open).fastAtIndex(dp.lineSize).fastReplaceParagraphLines(
+                    paragraph.getLines().size))
+            }
+        }
+
+        return None
+    }
 }
 
 class HtmlBlockParser <: AbstractBlockParser {
@@ -730,6 +934,17 @@ class HtmlBlockParser <: AbstractBlockParser {
         }
     }
 
+    func fastTryContinue(dp: DocumentParser): Unit {
+        if (finished) {
+            return
+        }
+        if (dp.blank && closingPattern.isNone()) {
+            return
+        }
+        dp.contMatched = true
+        dp.contNewIndex = dp.index
+    }
+
     public func addLine(line: SourceLine): Unit {
         content.add(line.getContent())
 
@@ -745,6 +960,17 @@ class HtmlBlockParser <: AbstractBlockParser {
 }
 
 public class HtmlBlockParserFactory <: BlockParserFactory {
+    private static let BLOCK_TAGS: HashSet<String> = HashSet<String>(
+        [
+            "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col",
+            "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure",
+            "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr",
+            "html", "iframe", "legend", "li", "link", "main", "menu", "menuitem", "nav", "noframes", "ol",
+            "optgroup", "option", "p", "param", "search", "section", "source", "summary", "table", "tbody", "td",
+            "tfoot", "th", "thead", "title", "tr", "track", "ul"
+        ]
+    )
+
     public func tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): Option<BlockStart> {
         var nextNonSpace: Int64 = state.getNextNonSpaceIndex()
         var line = state.getLine().getContent()
@@ -766,6 +992,166 @@ public class HtmlBlockParserFactory <: BlockParserFactory {
         }
         return BlockStart.none()
     }
+
+    static func fastTryStart(dp: DocumentParser, matched: OpenBlockParser): Option<BlockStartImpl> {
+        let nextNonSpace = dp.nextNonSpace
+        if (dp.indent >= 4 || nextNonSpace + 1 >= dp.lineSize || dp.lineBytes[nextNonSpace] != b'<') {
+            return None
+        }
+        let allowType7 = !(matched.isParagraphFlag || dp.activeOp.canLazyFlag)
+        if (let Some(blockType) <- matchBlockType(dp.lineBytes, dp.lineContent, nextNonSpace, dp.lineSize, allowType7)) {
+            let closer: Regex = HtmlBlockParser.BLOCK_PATTERNS[blockType][1]
+            let open = OpenBlockParser.forHtmlBlock(HtmlBlockParser(closer))
+            return Some(BlockStartImpl.fastStart(open).fastAtIndex(dp.index))
+        }
+        return None
+    }
+
+    private static func foldAsciiLower(b: Byte): Byte {
+        if (b >= b'A' && b <= b'Z') {
+            return UInt8(Int64(b) + 32)
+        }
+        return b
+    }
+
+    private static func isAsciiLetter(b: Byte): Bool {
+        return (b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z')
+    }
+
+    private static func startsWithIgnoreCase(bytes: Array<Byte>, start: Int64, lineSize: Int64, lowerTag: String): Bool {
+        if (start + lowerTag.size > lineSize) {
+            return false
+        }
+        for (j in 0..lowerTag.size) {
+            if (foldAsciiLower(bytes[start + j]) != lowerTag[j]) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func startsWithExact(bytes: Array<Byte>, start: Int64, lineSize: Int64, text: String): Bool {
+        if (start + text.size > lineSize) {
+            return false
+        }
+        for (j in 0..text.size) {
+            if (bytes[start + j] != text[j]) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func isHtmlWhitespaceByte(b: Byte): Bool {
+        return b == b' ' || b == b'\t' || b == b'\n' || b == b'\r' || b == UInt8(0x0B) || b == UInt8(0x0C)
+    }
+
+    private static func matchType1Tag(bytes: Array<Byte>, tagStart: Int64, lineSize: Int64): Bool {
+        var nameLen: Int64 = 0
+        if (startsWithIgnoreCase(bytes, tagStart, lineSize, "script")) {
+            nameLen = 6
+        } else if (startsWithIgnoreCase(bytes, tagStart, lineSize, "pre")) {
+            nameLen = 3
+        } else if (startsWithIgnoreCase(bytes, tagStart, lineSize, "style")) {
+            nameLen = 5
+        } else if (startsWithIgnoreCase(bytes, tagStart, lineSize, "textarea")) {
+            nameLen = 8
+        } else {
+            return false
+        }
+        let next = tagStart + nameLen
+        if (next >= lineSize) {
+            return true
+        }
+        let b = bytes[next]
+        return b == b'>' || isHtmlWhitespaceByte(b)
+    }
+
+    private static func matchType6Tag(bytes: Array<Byte>, line: String, tagStart: Int64, lineSize: Int64): Bool {
+        if (tagStart >= lineSize || !isAsciiLetter(bytes[tagStart])) {
+            return false
+        }
+        var i = tagStart + 1
+        var hasUpper = bytes[tagStart] >= b'A' && bytes[tagStart] <= b'Z'
+        while (i < lineSize) {
+            let b = bytes[i]
+            if ((b >= b'a' && b <= b'z') || (b >= b'0' && b <= b'9') || b == b'-') {
+                i++
+            } else if (b >= b'A' && b <= b'Z') {
+                hasUpper = true
+                i++
+            } else {
+                break
+            }
+        }
+        if (i < lineSize) {
+            let b = bytes[i]
+            if (!(b == b'>' || isHtmlWhitespaceByte(b) ||
+                (b == b'/' && i + 1 < lineSize && bytes[i + 1] == b'>'))) {
+                return false
+            }
+        }
+        let name = if (hasUpper) {
+            line[tagStart..i].toLower()
+        } else {
+            line[tagStart..i]
+        }
+        return BLOCK_TAGS.contains(name)
+    }
+
+    private static func matchBlockType(
+        bytes: Array<Byte>,
+        line: String,
+        start: Int64,
+        lineSize: Int64,
+        allowType7: Bool
+    ): ?Int64 {
+        let c1 = bytes[start + 1]
+        if (c1 == b'?') {
+            return Some(3)
+        }
+        if (c1 == b'!') {
+            if (start + 3 < lineSize && bytes[start + 2] == b'-' && bytes[start + 3] == b'-') {
+                return Some(2)
+            }
+            if (start + 2 < lineSize) {
+                let c2 = bytes[start + 2]
+                if (c2 == b'[') {
+                    if (startsWithExact(bytes, start, lineSize, "<![CDATA[")) {
+                        return Some(5)
+                    }
+                    return None
+                }
+                if (isAsciiLetter(c2)) {
+                    return Some(4)
+                }
+            }
+            return None
+        }
+        if (c1 == b'/') {
+            let tagStart = start + 2
+            if (matchType6Tag(bytes, line, tagStart, lineSize)) {
+                return Some(6)
+            }
+            if (allowType7 && HtmlBlockParser.BLOCK_PATTERNS[7][0].matches(line[start..lineSize])) {
+                return Some(7)
+            }
+            return None
+        }
+        if (isAsciiLetter(c1)) {
+            let tagStart = start + 1
+            if (matchType1Tag(bytes, tagStart, lineSize)) {
+                return Some(1)
+            }
+            if (matchType6Tag(bytes, line, tagStart, lineSize)) {
+                return Some(6)
+            }
+            if (allowType7 && HtmlBlockParser.BLOCK_PATTERNS[7][0].matches(line[start..lineSize])) {
+                return Some(7)
+            }
+        }
+        return None
+    }
 }
 
 class IndentedCodeBlockParser <: AbstractBlockParser {
@@ -785,6 +1171,16 @@ class IndentedCodeBlockParser <: AbstractBlockParser {
             return BlockContinue.atIndex(state.getNextNonSpaceIndex())
         } else {
             return BlockContinue.none()
+        }
+    }
+
+    func fastTryContinue(dp: DocumentParser): Unit {
+        if (dp.indent >= Parsing.CODE_BLOCK_INDENT) {
+            dp.contMatched = true
+            dp.contNewColumn = dp.column + Parsing.CODE_BLOCK_INDENT
+        } else if (dp.blank) {
+            dp.contMatched = true
+            dp.contNewIndex = dp.nextNonSpace
         }
     }
 
@@ -823,6 +1219,14 @@ public class IndentedCodeBlockParserFactory <: BlockParserFactory {
             return BlockStart.none()
         }
     }
+
+    static func fastTryStart(dp: DocumentParser, _: OpenBlockParser): Option<BlockStartImpl> {
+        if (dp.indent >= Parsing.CODE_BLOCK_INDENT && !dp.blank && !dp.activeOp.isParagraphFlag) {
+            let open = OpenBlockParser.forIndented(IndentedCodeBlockParser())
+            return Some(BlockStartImpl.fastStart(open).fastAtColumn(dp.column + Parsing.CODE_BLOCK_INDENT))
+        }
+        return None
+    }
 }
 
 //@Derive[ToString, Equatable]
@@ -858,7 +1262,7 @@ public enum State <: Equatable<State> & ToString {
     }
 
     public func toString(): String {
-        return match (this) {
+       return match (this) {
             case START_DEFINITION => "START_DEFINITION"
             case LABEL => "LABEL"
             case DESTINATION => "DESTINATION"
@@ -876,8 +1280,10 @@ public class LinkReferenceDefinitionParser {
     private var state: State = State.START_DEFINITION
 
     private var paragraphLines: ArrayList<SourceLine> = ArrayList()
-    private var definitions: ArrayList<LinkReferenceDefinition> = ArrayList<LinkReferenceDefinition>()
-    private let sourceSpans: ArrayList<SourceSpan> = ArrayList()
+    private var definitions: ?ArrayList<LinkReferenceDefinition> = None
+    private var sourceSpans: ?ArrayList<SourceSpan> = None
+    private static let EMPTY_SOURCE_SPANS: ArrayList<SourceSpan> = ArrayList<SourceSpan>()
+    private static let EMPTY_DEFINITIONS: ArrayList<LinkReferenceDefinition> = ArrayList<LinkReferenceDefinition>()
 
     private var label: ?StringBuilder = None
     private var destination: String = ""
@@ -892,6 +1298,26 @@ public class LinkReferenceDefinitionParser {
             // We're in a paragraph now. Link reference definitions can only appear at the beginning, so once
             // we're in a paragraph, there's no going back.
             return
+        }
+        if (state == State.START_DEFINITION) {
+            // 快速判断该行是否可能开始链接引用定义，避免为普通段落首行创建 Scanner
+            let content = line.getContent()
+            let bytes = unsafe { content.rawData() }
+            let n = bytes.size
+            var i = 0
+            while (i < n) {
+                let b = bytes[i]
+                if (b == b' ' || b == b'\t' || b == b'\v' || b == b'\f' || b == b'\r' || b == b'\n') {
+                    i++
+                } else {
+                    break
+                }
+            }
+            if (n > 0 && (i >= n || bytes[i] != b'[')) {
+                finishReference()
+                state = State.PARAGRAPH
+                return
+            }
         }
         let scanner: Scanner = Scanner.of(SourceLines.of(line))
         var success = false
@@ -916,11 +1342,20 @@ public class LinkReferenceDefinitionParser {
     }
 
     public func addSourceSpan(sourceSpan: SourceSpan): Unit {
-        sourceSpans.add(sourceSpan)
-        // Clearing paragraphLines commits the current line to a valid definition. Its span arrives
-        // after parsing, so record the boundary here.
-        if (paragraphLines.isEmpty()) {
-            referenceSourceSpanCount = sourceSpans.size
+        if (let Some(spans) <- sourceSpans) {
+            spans.add(sourceSpan)
+            // Clearing paragraphLines commits the current line to a valid definition. Its span arrives
+            // after parsing, so record the boundary here.
+            if (paragraphLines.isEmpty()) {
+                referenceSourceSpanCount = spans.size
+            }
+        } else {
+            let spans = ArrayList<SourceSpan>()
+            spans.add(sourceSpan)
+            sourceSpans = Some(spans)
+            if (paragraphLines.isEmpty()) {
+                referenceSourceSpanCount = 1
+            }
         }
     }
     /**
@@ -930,15 +1365,36 @@ public class LinkReferenceDefinitionParser {
         return SourceLines.of(paragraphLines)
     }
 
+    func getParagraphLinesShared(): SourceLines {
+        return SourceLines.ofShared(paragraphLines)
+    }
+
+    func hasParagraphLines(): Bool {
+        return !paragraphLines.isEmpty()
+    }
+
     @Frozen
     func getParagraphSourceSpans(): ArrayList<SourceSpan> {
-        return sourceSpans
+        if (let Some(spans) <- sourceSpans) {
+            return spans
+        }
+        return EMPTY_SOURCE_SPANS
+    }
+
+    func hasParagraphSourceSpans(): Bool {
+        if (let Some(spans) <- sourceSpans) {
+            return !spans.isEmpty()
+        }
+        return false
     }
 
     @Frozen
     func getDefinitions(): ArrayList<LinkReferenceDefinition> {
         finishReference()
-        return definitions
+        if (let Some(defs) <- definitions) {
+            return defs
+        }
+        return EMPTY_DEFINITIONS
     }
 
     public func getState(): State {
@@ -946,9 +1402,12 @@ public class LinkReferenceDefinitionParser {
     }
 
     func removeLines(lines: Int): ArrayList<SourceSpan> {
-        var removedSpans = sourceSpans[max(sourceSpans.size - lines, 0)..sourceSpans.size]
+        var removedSpans = ArrayList<SourceSpan>()
+        if (let Some(spans) <- sourceSpans) {
+            removedSpans = spans[max(spans.size - lines, 0)..spans.size]
+            removeLast(lines, spans)
+        }
         removeLast(lines, paragraphLines)
-        removeLast(lines, sourceSpans)
         return removedSpans
     }
 
@@ -977,7 +1436,7 @@ public class LinkReferenceDefinitionParser {
             return false
         }
 
-        label?.append(scanner.getSource(start, scanner.position()).getContent())
+        label?.append(scanner.getSourceContent(start, scanner.position()))
 
         if (!scanner.hasNext()) {
             // label might continue on next line
@@ -1015,7 +1474,7 @@ public class LinkReferenceDefinitionParser {
             return false
         }
 
-        let rawDestination: String = scanner.getSource(start, scanner.position()).getContent()
+        let rawDestination: String = scanner.getSourceContent(start, scanner.position())
         destination = if (rawDestination.startsWith("<")) {
             rawDestination[1..rawDestination.size - 1]
         } else {
@@ -1074,7 +1533,7 @@ public class LinkReferenceDefinitionParser {
             return false
         }
 
-        title?.append(scanner.getSource(start, scanner.position()).getContent())
+        title?.append(scanner.getSourceContent(start, scanner.position()))
 
         if (!scanner.hasNext()) {
             // Title ran until the end of line, so continue on next line (until we find the delimiter)
@@ -1112,10 +1571,20 @@ public class LinkReferenceDefinitionParser {
             None
         }
         let definition = LinkReferenceDefinition(label.getOrThrow().toString(), d, t)
-        definition.setSourceSpans(sourceSpans[0..referenceSourceSpanCount])
-        sourceSpans.remove(0..referenceSourceSpanCount)
-        referenceSourceSpanCount = 0
-        definitions.add(definition)
+        if (let Some(spans) <- sourceSpans) {
+            if (referenceSourceSpanCount > 0) {
+                definition.setSourceSpans(spans[0..referenceSourceSpanCount])
+                spans.remove(0..referenceSourceSpanCount)
+            }
+            referenceSourceSpanCount = 0
+        }
+        if (let Some(defs) <- definitions) {
+            defs.add(definition)
+        } else {
+            let defs = ArrayList<LinkReferenceDefinition>()
+            defs.add(definition)
+            definitions = Some(defs)
+        }
 
         label = None
         referenceValid = false
@@ -1178,6 +1647,21 @@ class ListBlockParser <: AbstractBlockParser {
         // List blocks themselves don't have any markers, only list items. So try to stay in the list.
         // If there is a block start other than list item, canContain makes sure that this list is closed.
         return BlockContinue.atIndex(state.getIndex())
+    }
+
+    func fastTryContinue(dp: DocumentParser): Unit {
+        if (dp.blank) {
+            hadBlankLine = true
+            linesAfterBlank = 0
+        } else if (hadBlankLine) {
+            linesAfterBlank++
+        }
+        dp.contMatched = true
+        dp.contNewIndex = dp.index
+    }
+
+    func fastListBlock(): ListBlock {
+        return block
     }
 
     /**
@@ -1347,6 +1831,39 @@ public class ListBlockParserFactory <: BlockParserFactory {
             return BlockStart.of(listBlock).atColumn(newColumn)
         }
     }
+
+    static func fastTryStart(dp: DocumentParser, matched: OpenBlockParser): Option<BlockStartImpl> {
+        if (dp.indent >= Parsing.CODE_BLOCK_INDENT) {
+            return None
+        }
+        let markerIndex = dp.nextNonSpace
+        let markerColumn = dp.column + dp.indent
+        // A paragraph that only has link reference definitions so far is still open (0.32).
+        let inParagraph = matched.isParagraphFlag
+        let listDataOpt = ListBlockParser.parseList(dp.lineContent, markerIndex, markerColumn, inParagraph)
+        if (listDataOpt.isNone()) {
+            return None
+        }
+        let listData = listDataOpt.getOrThrow()
+
+        let newColumn = listData.contentColumn
+        let listItemParser = ListItemParser(dp.indent, newColumn - dp.column)
+
+        var sameList = false
+        if (let Some(lp) <- matched.listBlock) {
+            sameList = ListBlockParser.listsMatch(lp.fastListBlock(), listData.listBlock)
+        }
+        if (!sameList) {
+            let listBlockParser = ListBlockParser(listData.listBlock)
+            listData.listBlock.setTight(true)
+            let bs = BlockStartImpl.fastStart(OpenBlockParser.forListBlock(listBlockParser))
+            bs.addOpenParser(OpenBlockParser.forListItem(listItemParser))
+            return Some(bs.fastAtColumn(newColumn))
+        } else {
+            let bs = BlockStartImpl.fastStart(OpenBlockParser.forListItem(listItemParser))
+            return Some(bs.fastAtColumn(newColumn))
+        }
+    }
 }
 
 class ListData {
@@ -1400,7 +1917,7 @@ class ListItemParser <: AbstractBlockParser {
             //
             // spec: if any of its constituent list items directly contain two block-level elements
             // with a blank line between them
-            if (let Some(parent) <- block.getParent()) {
+            if (let Some(parent) <- block.getParentFast()) {
                 if (let lb: ListBlock <- parent) {
                     lb.setTight(false)
                 }
@@ -1433,6 +1950,23 @@ class ListItemParser <: AbstractBlockParser {
             return BlockContinue.atColumn(state.getColumn() + contentIndent)
         } else {
             return BlockContinue.none()
+        }
+    }
+
+    func fastTryContinue(dp: DocumentParser): Unit {
+        previousLineBlank = lineBlank
+        lineBlank = dp.blank
+        if (lineBlank) {
+            if (block.getFirstChild().isNone()) {
+                return
+            }
+            dp.contMatched = true
+            dp.contNewIndex = dp.nextNonSpace
+            return
+        }
+        if (dp.indent >= contentIndent) {
+            dp.contMatched = true
+            dp.contNewColumn = dp.column + contentIndent
         }
     }
 }
@@ -1484,17 +2018,54 @@ class ParagraphParser <: AbstractBlockParser {
             block.insertBefore(def)
         }
 
-        if (linkReferenceDefinitionParser.getParagraphLines().isEmpty()) {
+        if (!linkReferenceDefinitionParser.hasParagraphLines()) {
             block.unlink()
-        } else {
+        } else if (linkReferenceDefinitionParser.hasParagraphSourceSpans()) {
             block.setSourceSpans(linkReferenceDefinitionParser.getParagraphSourceSpans())
         }
     }
 
+    func fastFinalize(definitions: Definitions): Unit {
+        let parsed = linkReferenceDefinitionParser.getDefinitions()
+        if (!parsed.isEmpty()) {
+            for (def in parsed) {
+                definitions.addDefinition(def)
+                block.insertBefore(def)
+            }
+        }
+        if (!linkReferenceDefinitionParser.hasParagraphLines()) {
+            block.unlink()
+        } else if (linkReferenceDefinitionParser.hasParagraphSourceSpans()) {
+            block.setSourceSpans(linkReferenceDefinitionParser.getParagraphSourceSpans())
+        }
+    }
+
+    func fastTryContinue(dp: DocumentParser): Unit {
+        if (!dp.blank) {
+            dp.contMatched = true
+            dp.contNewIndex = dp.index
+        }
+    }
+
+    func fastAddLine(line: SourceLine): Unit {
+        linkReferenceDefinitionParser.parse(line)
+    }
+
+    func addSourceSpanFast(sourceSpan: SourceSpan): Unit {
+        linkReferenceDefinitionParser.addSourceSpan(sourceSpan)
+    }
+
     public func parseInlines(inlineParser: InlineParser): Unit {
-        let lines = linkReferenceDefinitionParser.getParagraphLines()
+        let lines = linkReferenceDefinitionParser.getParagraphLinesShared()
         if (!lines.isEmpty()) {
             inlineParser.parse(lines, block)
+        }
+    }
+
+    func parseInlinesFast(ip: InlineParserImpl): Unit {
+        let lines = linkReferenceDefinitionParser.getParagraphLinesShared()
+        if (!lines.isEmpty()) {
+            ip.parse(lines, block)
         }
     }
 
@@ -1562,5 +2133,18 @@ public class ThematicBreakParserFactory <: BlockParserFactory {
         } else {
             return BlockStart.none()
         }
+    }
+
+    static func fastTryStart(dp: DocumentParser, _: OpenBlockParser): Option<BlockStartImpl> {
+        if (dp.indent >= 4) {
+            return None
+        }
+        let nextNonSpace = dp.nextNonSpace
+        if (nextNonSpace < dp.lineSize && ThematicBreakParser.isThematicBreak(dp.lineContent, nextNonSpace)) {
+            let literal: String = dp.lineContent[dp.index..dp.lineSize]
+            let open = OpenBlockParser.forThematic(ThematicBreakParser(literal))
+            return Some(BlockStartImpl.fastStart(open).fastAtIndex(dp.lineSize))
+        }
+        return None
     }
 }

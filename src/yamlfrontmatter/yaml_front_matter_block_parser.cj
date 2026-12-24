@@ -7,8 +7,15 @@ class YamlFrontMatterBlockParserFactory <: AbstractBlockParserFactory {
         this.frontMatterParserFactory = frontMatterParserFactory
     }
 
+    public func getFastStartKind(): Int64 {
+        return 11
+    }
+
     public func tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): Option<BlockStart> {
         let line = state.getLine().getContent()
+        if (line.size < 3 || line[0] != b'-' || line[1] != b'-' || line[2] != b'-') {
+            return BlockStart.none()
+        }
         let parentParser = matchedBlockParser.getMatchedBlockParser()
 
         if ((parentParser.getBlock() is Document) && parentParser.getBlock().getFirstChild().isNone() &&
