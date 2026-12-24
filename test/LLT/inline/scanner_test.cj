@@ -1,83 +1,118 @@
+// EXEC: cjc %import-path %L %l %f --test
+// EXEC: ./main
+//
+// 由旧版 scratch 测试重写：原用例依赖同目录过期 Scanner 副本并访问内部字段，
+// 现改为针对库内 Scanner 公共 API 的断言测试。
 
-// DEPENDENCE: scanner.cj
-// EXEC: cjc %import-path %L %l %f scanner.cj -Woff unused --test --debug-macro
-// EXEC: ./main 
-//--filter=*.t3 --show-all-output
-
-internal import commonmark4cj.commonmark.*
-internal import std.collection.*
-internal import std.regex.*
+import commonmark4cj.commonmark.*
+import std.unittest.*
+import std.unittest.testmacro.*
+import std.collection.*
 
 @Test
-func t1(): Unit {
-    let lines = SourceLines.of(SourceLine.of("qazwsx", None))
-    let scanner = Scanner.of(lines)
-    println("${scanner.position().lineIndex}-${scanner.position().index}")
-    println(scanner.peek())
-    println(scanner.next(b'q'))
-    println(scanner.peek())
-    println(scanner.next(b'a'))
-    println(scanner.peek())
-    println(scanner.next(b'z'))
-    println(scanner.peek())
-    println(scanner.next(b'w'))
-    println(scanner.peek())
-    println(scanner.next(b's'))
-    println("${scanner.position().lineIndex}-${scanner.position().index}")
-    scanner.setPosition(SourcePosition(0, 0))
-    println("${scanner.position().lineIndex}-${scanner.position().index}")
-    println(scanner.peek())
+public class InlineScannerTest {
+    @TestCase
+    public func byteNavigationAndPosition(): Unit {
+        let scanner = scannerOf(["qazwsx"])
+        @Expect(0, scanner.position().lineIndex)
+        @Expect(0, scanner.position().index)
+        @Expect(b'q', scanner.peek())
+        @Expect(true, scanner.next(b'q'))
+        @Expect(b'a', scanner.peek())
+        @Expect(true, scanner.next(b'a'))
+        @Expect(b'z', scanner.peek())
+        @Expect(true, scanner.next(b'z'))
+        @Expect(b'w', scanner.peek())
+        @Expect(true, scanner.next(b'w'))
+        @Expect(b's', scanner.peek())
+        @Expect(4, scanner.position().index)
+        @Expect(false, scanner.next(b'x'))
+        @Expect(4, scanner.position().index)
+        @Expect(false, scanner.next("qq"))
+        @Expect(4, scanner.position().index)
+        scanner.setPosition(SourcePosition(0, 0))
+        @Expect(0, scanner.position().lineIndex)
+        @Expect(0, scanner.position().index)
+        @Expect(b'q', scanner.peek())
+    }
+
+    @TestCase
+    public func multilineFindAndPeekLine(): Unit {
+        let scanner = scannerOf(["[foo[a", "]"])
+        @Expect(b'[', scanner.peek())
+        // ']' 在第二行，find 跨行并返回经过的字符步数（6 个字符 + 1 个换行）。
+        @Expect(7, scanner.find(b']'))
+        @Expect(1, scanner.position().lineIndex)
+        @Expect(0, scanner.position().index)
+        @Expect(b']', scanner.peek())
+        @Expect("]", scanner.peekLine())
+        @Expect(true, scanner.next(b']'))
+        @Expect(b'\0', scanner.peek())
+        @Expect(false, scanner.hasNext())
+        // 最后一行末尾不产生换行
+        @Expect(false, scanner.next(b'\n'))
+    }
+
+    @TestCase
+    public func scanLinkLabelContentRejectsNestedBracket(): Unit {
+        let scanner = scannerOf(["a[b]"])
+        @Expect(false, scanLinkLabelContent(scanner))
+    }
+
+    @TestCase
+    public func scanLinkLabelContentHandlesEscapesAcrossLines(): Unit {
+        let scanner = scannerOf(["a\\]b", "]"])
+        @Expect(true, scanLinkLabelContent(scanner))
+    }
+
+    @TestCase
+    public func nextStringAndWhitespace(): Unit {
+        let scanner = scannerOf(["  hey ya", "hi"])
+        @Expect(2, scanner.whitespace())
+        @Expect(true, scanner.next("hey"))
+        @Expect(true, scanner.next(b' '))
+        @Expect(false, scanner.next("yo"))
+        @Expect(true, scanner.next("ya"))
+        @Expect(false, scanner.next(" "))
+        @Expect(1, scanner.whitespace())
+        @Expect(true, scanner.next("hi"))
+        @Expect(false, scanner.hasNext())
+    }
+
+    @TestCase
+    public func matchMultipleRune(): Unit {
+        let scanner = scannerOf(["aaab"])
+        @Expect(3, scanner.matchMultipleRune(r'a'))
+        @Expect(b'b', scanner.peek())
+    }
 }
 
-@Test
-func t2(): Unit {
-    let urireg = Regex(#"^[a-zA-Z][a-zA-Z0-9.+-]{1,31}:[^<>\x00-\x20]*$"#)
-    let got = urireg.matcher("http://www.example.com").find().isSome()
-    println(got)
-}
-
-@Test
-func t3(): Unit {
-    let label2: String = "a\n" * 2
-    let str = "[foo][" + label2 + "]"
-    let lines = SourceLines.empty()
-    for (l in str.trimAscii().lines()) {
-        lines.addLine(SourceLine.of(l, None))
+func scannerOf(lines: Array<String>): Scanner {
+    let list = ArrayList<SourceLine>()
+    for (line in lines) {
+        list.add(SourceLine.of(line, None))
     }
-    let scanner = Scanner.of(lines)
-    for(l in scanner.lines) {
-        println(l.getContent())
-    }
-    scanner.find(b']')
-    scanner.next()
-    scanner.next(b'[')
-    scanLinkLabelContent(scanner)
+    return Scanner.of(SourceLines.of(list))
 }
 
 func scanLinkLabelContent(scanner: Scanner): Bool {
     while (scanner.hasNext()) {
         match (scanner.peek()) {
             case b'\\' =>
-                eprintln("11.1")
                 scanner.next()
                 if (isEscapable(Rune(UInt32(scanner.peek())))) {
                     scanner.next()
                 }
             case b']' =>
-                eprintln("11.2")
                 return true
             case b'[' =>
-                eprintln("11.3")
                 // spec: Unescaped square bracket characters are not allowed inside the opening and closing
                 // square brackets of link labels.
                 return false
             case _ =>
-                eprintln(
-                    "11.4-${scanner.peek().toString().replace('\0', '\\0').replace('\n', '_')}-${scanner.position()}-${scanner.line.getContent()}")
                 scanner.next()
         }
     }
-    eprintln("11.5-${scanner.peek().toString().replace('\0', '\\0').replace('\n', '_')}-${scanner.position()}")
     return true
 }
 
@@ -87,4 +122,3 @@ func isEscapable(c: Rune): Bool {
         case _ => return false
     }
 }
-type CharSequence= String

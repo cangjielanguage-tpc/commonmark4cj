@@ -18,6 +18,7 @@ public class HtmlRenderer <: Renderer {
     let urlSanitizer: UrlSanitizer
     let attributeProviderFactories: ArrayList<AttributeProviderFactory>
     let nodeRendererFactories: ArrayList<HtmlNodeRendererFactory>
+    private let useFastCoreRenderer: Bool
 
     HtmlRenderer(builder: HtmlRendererBuilder) {
         this.softbreak = builder._softbreak
@@ -27,6 +28,7 @@ public class HtmlRenderer <: Renderer {
         this.sanitizeUrls = builder._sanitizeUrls
         this.urlSanitizer = builder._urlSanitizer
         this.attributeProviderFactories = ArrayList<AttributeProviderFactory>(builder.attributeProviderFactories)
+        this.useFastCoreRenderer = builder.attributeProviderFactories.size == 0 && builder.nodeRendererFactories.size == 0
 
         this.nodeRendererFactories = ArrayList<HtmlNodeRendererFactory>(builder.nodeRendererFactories.size + 1)
         this.nodeRendererFactories.add(all: builder.nodeRendererFactories)
@@ -44,15 +46,48 @@ public class HtmlRenderer <: Renderer {
     }
 
     public override func render(node: Node, output: StringBuilder): Unit {
-        let context: HtmlRendererContextImpl = HtmlRendererContextImpl(HtmlWriter(output), this)
+        let capacity = if (node.sourceSizeHint > 0) {
+            node.sourceSizeHint * 4
+        } else {
+            4096
+        }
+        let writer = HtmlWriter(HtmlBuffer(capacity))
+        renderToWriter(node, writer)
+        output.append(writer.finishToString())
+    }
+
+    private func renderToWriter(node: Node, writer: HtmlWriter): Unit {
+        if (useFastCoreRenderer) {
+            FastHtmlNodeRenderer(this, writer).render(node)
+            return
+        }
+        let context: HtmlRendererContextImpl = HtmlRendererContextImpl(writer, this)
         for (attributeProviderFactory in attributeProviderFactories) {
             context.attributeProviders.add(attributeProviderFactory(context))
         }
+        context.prepareAttributeProviders()
         // The first node renderer for a node type "wins".
+        // nodeRendererFactories 最后一项始终是 CoreHtmlNodeRenderer（内部追加），其余为用户/扩展渲染器。
+        var overridesCore = false
+        let customCount = nodeRendererFactories.size - 1
         for (i in nodeRendererFactories.size - 1..=0 : -1) {
             let nodeRendererFactory: HtmlNodeRendererFactory = nodeRendererFactories[i]
             let nodeRenderer: NodeRenderer = nodeRendererFactory(context)
-            context.nodeRendererMap.add(nodeRenderer)
+            let types = nodeRenderer.getNodeTypes()
+            if (i < customCount && containsCoreNodeType(types)) {
+                overridesCore = true
+            }
+            context.nodeRendererMap.add(nodeRenderer, types)
+        }
+        if (!overridesCore) {
+            // 扩展仅处理自定义节点（或仅提供属性提供器）时，核心节点仍走快速直接渲染，
+            // 自定义节点与属性提供器按慢路径语义补充，输出与原通用路径一致。
+            let fast = FastHtmlNodeRenderer(this, writer, context)
+            context.fastRenderer = Some(fast)
+            context.beforeRoot(node)
+            fast.render(node)
+            context.afterRoot(node)
+            return
         }
         context.beforeRoot(node)
         context.render(node)
@@ -60,9 +95,14 @@ public class HtmlRenderer <: Renderer {
     }
 
     public override func render(node: Node): String {
-        let sb: StringBuilder = StringBuilder()
-        render(node, sb)
-        return sb.toString()
+        let capacity = if (node.sourceSizeHint > 0) {
+            node.sourceSizeHint * 4
+        } else {
+            4096
+        }
+        let writer = HtmlWriter(HtmlBuffer(capacity))
+        renderToWriter(node, writer)
+        return writer.finishToString()
     }
 }
 
@@ -217,16 +257,89 @@ public interface HtmlRendererExtension <: Extension {
     func ext(rendererBuilder: HtmlRendererBuilder): Unit
 }
 
+func containsCoreNodeType(types: HashSet<NodeType>): Bool {
+    for (t in types) {
+        if (t == DocumentType || t == HeadingType || t == ParagraphType || t == BlockQuoteType ||
+            t == BulletListType || t == FencedCodeBlockType || t == HtmlBlockType ||
+            t == ThematicBreakType || t == IndentedCodeBlockType || t == LinkType || t == ListItemType ||
+            t == OrderedListType || t == ImageType || t == EmphasisType || t == StrongEmphasisType ||
+            t == TextType || t == CodeType || t == HtmlInlineType || t == SoftLineBreakType ||
+            t == HardLineBreakType) {
+            return true
+        }
+    }
+    return false
+}
+
+class AttributeProviderEntry {
+    let provider: AttributeProvider
+    let aware: ?AttributesAwareAttributeProvider
+
+    init(provider: AttributeProvider, aware: ?AttributesAwareAttributeProvider) {
+        this.provider = provider
+        this.aware = aware
+    }
+}
+
 class HtmlRendererContextImpl <: HtmlNodeRendererContext & AttributeProviderContext {
     let htmlWriter: HtmlWriter
     let attributeProviders: ArrayList<AttributeProvider>
+    private let providerEntries: ArrayList<AttributeProviderEntry> = ArrayList<AttributeProviderEntry>()
+    private let restrictedTagProviders: HashMap<String, ArrayList<AttributeProviderEntry>> = HashMap<String, ArrayList<AttributeProviderEntry>>()
+    private let restrictedTagNames: HashSet<String> = HashSet<String>()
+    private var hasUnrestrictedProvider: Bool = false
     let nodeRendererMap: NodeRendererMap = NodeRendererMap()
     let htmlRenderer: HtmlRenderer
+    var fastRenderer: ?FastHtmlNodeRenderer = None
 
     init(htmlWriter: HtmlWriter, htmlRenderer: HtmlRenderer) {
         this.htmlWriter = htmlWriter
         this.htmlRenderer = htmlRenderer
         this.attributeProviders = ArrayList<AttributeProvider>(htmlRenderer.attributeProviderFactories.size)
+    }
+
+    func prepareAttributeProviders(): Unit {
+        for (attributeProvider in attributeProviders) {
+            if (let Some(aware) <- (attributeProvider as AttributesAwareAttributeProvider)) {
+                let entry = AttributeProviderEntry(attributeProvider, Some(aware))
+                providerEntries.add(entry)
+                if (let Some(tags) <- aware.getApplicableTags()) {
+                    for (tag in tags) {
+                        restrictedTagNames.add(tag)
+                        if (let Some(list) <- restrictedTagProviders.get(tag)) {
+                            list.add(entry)
+                        } else {
+                            let list = ArrayList<AttributeProviderEntry>()
+                            list.add(entry)
+                            restrictedTagProviders.add(tag, list)
+                        }
+                    }
+                } else {
+                    hasUnrestrictedProvider = true
+                }
+            } else {
+                providerEntries.add(AttributeProviderEntry(attributeProvider, None))
+                hasUnrestrictedProvider = true
+            }
+        }
+    }
+
+    private func isRestrictedTag(tagName: String): Bool {
+        return restrictedTagNames.contains(tagName)
+    }
+
+    public override func mayHaveAttributeProviders(tagName: String): Bool {
+        return mayHaveProvidersForTag(tagName)
+    }
+
+    func mayHaveProvidersForTag(tagName: String): Bool {
+        if (providerEntries.size == 0) {
+            return false
+        }
+        if (hasUnrestrictedProvider) {
+            return true
+        }
+        return isRestrictedTag(tagName)
     }
 
     public override func shouldEscapeHtml(): Bool {
@@ -258,9 +371,53 @@ class HtmlRendererContextImpl <: HtmlNodeRendererContext & AttributeProviderCont
         tagName: String,
         attributes: Attributes
     ): Attributes {
-        let attrs: Attributes = Attributes(attributes.entries())
+        if (providerEntries.size == 0) {
+            return attributes
+        }
+        if (!hasUnrestrictedProvider && !isRestrictedTag(tagName)) {
+            return attributes
+        }
+        if (!hasApplicableProviders(node, tagName)) {
+            return attributes
+        }
+        let attrs: Attributes = attributes.copy()
         setCustomAttributes(node, tagName, attrs)
         return attrs
+    }
+
+    // 供快速渲染器使用：传入的 attributes 均为新建对象，直接原地扩展以避免复制
+    func applyAttributes(node: Node, tagName: String, attributes: Attributes): Attributes {
+        if (providerEntries.size > 0) {
+            setCustomAttributes(node, tagName, attributes)
+        }
+        return attributes
+    }
+
+    func hasApplicableProviders(node: Node, tagName: String): Bool {
+        if (hasUnrestrictedProvider) {
+            for (entry in providerEntries) {
+                if (let Some(aware) <- entry.aware) {
+                    if (aware.shouldExtendAttributes(node, tagName)) {
+                        return true
+                    }
+                } else {
+                    return true
+                }
+            }
+            return false
+        }
+        if (let Some(list) <- restrictedTagProviders.get(tagName)) {
+            for (entry in list) {
+                if (let Some(aware) <- entry.aware) {
+                    if (aware.shouldExtendAttributes(node, tagName)) {
+                        return true
+                    }
+                } else {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     public override func extendAttributes(
@@ -280,6 +437,18 @@ class HtmlRendererContextImpl <: HtmlNodeRendererContext & AttributeProviderCont
     }
 
     public override func render(node: Node): Unit {
+        if (let Some(fr) <- fastRenderer) {
+            if (node.isCustomRender) {
+                nodeRendererMap.render(node)
+            } else {
+                node.dispatchFastRender(fr)
+            }
+        } else {
+            nodeRendererMap.render(node)
+        }
+    }
+
+    func renderCustom(node: Node): Unit {
         nodeRendererMap.render(node)
     }
 
@@ -292,14 +461,28 @@ class HtmlRendererContextImpl <: HtmlNodeRendererContext & AttributeProviderCont
     }
 
     private func setCustomAttributes(node: Node, tagName: String, attrs: Attributes): Unit {
-        for (attributeProvider in attributeProviders) {
-            if (let Some(aware) <- (attributeProvider as AttributesAwareAttributeProvider)) {
-                aware.setAttributes(node, tagName, attrs)
-            } else {
-                let attributesMap = attrs.toMap()
-                attributeProvider.setAttributes(node, tagName, attributesMap)
-                attrs.applyLegacyMap(attributesMap)
+        if (hasUnrestrictedProvider) {
+            for (entry in providerEntries) {
+                applyProviderEntry(entry, node, tagName, attrs)
             }
+            return
+        }
+        if (let Some(list) <- restrictedTagProviders.get(tagName)) {
+            for (entry in list) {
+                applyProviderEntry(entry, node, tagName, attrs)
+            }
+        }
+    }
+
+    private func applyProviderEntry(entry: AttributeProviderEntry, node: Node, tagName: String, attrs: Attributes): Unit {
+        if (let Some(aware) <- entry.aware) {
+            if (aware.shouldExtendAttributes(node, tagName)) {
+                aware.setAttributes(node, tagName, attrs)
+            }
+        } else {
+            let attributesMap = attrs.toMap()
+            entry.provider.setAttributes(node, tagName, attributesMap)
+            attrs.applyLegacyMap(attributesMap)
         }
     }
 }
@@ -352,6 +535,10 @@ public class Attributes {
     /**
      * Whether the attribute exists, even if it has no value.
      */
+    public func isEmpty(): Bool {
+        return values.size == 0
+    }
+
     public func containsKey(key: String): Bool {
         for ((k, _) in values) {
             if (k == key) {
@@ -382,6 +569,14 @@ public class Attributes {
      */
     public func entries(): ArrayList<(String, ?String)> {
         return ArrayList<(String, ?String)>(values)
+    }
+
+    internal func copy(): Attributes {
+        return Attributes(values)
+    }
+
+    internal func rawValues(): ArrayList<(String, ?String)> {
+        return values
     }
 
     /**
@@ -419,7 +614,8 @@ public class Attributes {
         let snapshot = entries()
         for ((key, value) in snapshot) {
             match (map.get(key)) {
-                case Some(newValue) => put(key, newValue)
+                case Some(newValue) =>
+                    put(key, newValue)
                 case None =>
                     if (value.isSome()) {
                         remove(key)
@@ -448,24 +644,330 @@ public class Attributes {
     }
 }
 
+class HtmlBuffer {
+    var data: Array<Byte>
+    var size: Int64 = 0
+    var lastByte: Byte = 0
+
+    init(capacity: Int64) {
+        var cap = capacity
+        if (cap < 256) {
+            cap = 256
+        }
+        this.data = Array<Byte>(cap, repeat: 0)
+    }
+
+    func grow(extra: Int64): Unit {
+        var newCap = data.size + (data.size >> 1) + 64
+        let need = size + extra
+        while (newCap < need) {
+            newCap = newCap + (newCap >> 1) + 64
+        }
+        let nd = Array<Byte>(newCap, repeat: 0)
+        data.copyTo(nd, 0, 0, size)
+        data = nd
+    }
+
+    @Frozen
+    func appendByte(b: Byte): Unit {
+        let sz = size
+        if (sz >= data.size) {
+            grow(sz + 1)
+        }
+        data[sz] = b
+        size = sz + 1
+        lastByte = b
+    }
+
+    @Frozen
+    func appendAscii(s: String): Unit {
+        let arr = unsafe { s.rawData() }
+        let n = arr.size
+        if (n == 0) {
+            return
+        }
+        let sz = size
+        if (sz + n > data.size) {
+            grow(sz + n)
+        }
+        arr.copyTo(data, 0, sz, n)
+        size = sz + n
+        lastByte = arr[n - 1]
+    }
+
+    @Frozen
+    func appendEscaped(s: String): Unit {
+        let arr = unsafe { s.rawData() }
+        let n = arr.size
+        if (n == 0) {
+            return
+        }
+        let sz = size
+        if (n <= 256) {
+            // 短字符串（绝大多数文本节点）单遍直接写入，避免先扫描再复制的第二遍扫描
+            if (sz + n * 6 > data.size) {
+                grow(n * 6)
+            }
+            let dst = writeEscapedAt(s, sz)
+            size = dst
+            if (dst > sz) {
+                lastByte = data[dst - 1]
+            }
+            return
+        }
+        var extra: Int64 = 0
+        var i: Int64 = 0
+        while (i < n) {
+            let b = arr[i]
+            if (b == b'&') {
+                extra += 4
+            } else if (b == b'<') {
+                extra += 3
+            } else if (b == b'>') {
+                extra += 3
+            } else if (b == b'"') {
+                extra += 5
+            }
+            i++
+        }
+        if (extra == 0) {
+            if (sz + n > data.size) {
+                grow(sz + n)
+            }
+            arr.copyTo(data, 0, sz, n)
+            size = sz + n
+            lastByte = arr[n - 1]
+            return
+        }
+        var dst = sz
+        if (dst + n + extra > data.size) {
+            grow(n + extra)
+        }
+        var src: Int64 = 0
+        i = 0
+        while (i < n) {
+            let b = arr[i]
+            if (b == b'&' || b == b'<' || b == b'>' || b == b'"') {
+                if (i > src) {
+                    arr.copyTo(data, src, dst, i - src)
+                    dst += i - src
+                }
+                if (b == b'&') {
+                    data[dst] = b'&'
+                    data[dst + 1] = b'a'
+                    data[dst + 2] = b'm'
+                    data[dst + 3] = b'p'
+                    data[dst + 4] = b';'
+                    dst += 5
+                } else if (b == b'<') {
+                    data[dst] = b'&'
+                    data[dst + 1] = b'l'
+                    data[dst + 2] = b't'
+                    data[dst + 3] = b';'
+                    dst += 4
+                } else if (b == b'>') {
+                    data[dst] = b'&'
+                    data[dst + 1] = b'g'
+                    data[dst + 2] = b't'
+                    data[dst + 3] = b';'
+                    dst += 4
+                } else {
+                    data[dst] = b'&'
+                    data[dst + 1] = b'q'
+                    data[dst + 2] = b'u'
+                    data[dst + 3] = b'o'
+                    data[dst + 4] = b't'
+                    data[dst + 5] = b';'
+                    dst += 6
+                }
+                src = i + 1
+            }
+            i++
+        }
+        if (src < n) {
+            arr.copyTo(data, src, dst, n - src)
+            dst += n - src
+        }
+        size = dst
+        if (dst > 0) {
+            lastByte = data[dst - 1]
+        }
+    }
+
+    @Frozen
+    func appendQuotedAttr(key: String, value: String): Unit {
+        appendByte(b' ')
+        appendEscaped(key)
+        appendAscii("=\"")
+        appendEscaped(value)
+        appendByte(b'"')
+    }
+
+    @Frozen
+    func appendAttrWithoutValue(key: String): Unit {
+        appendByte(b' ')
+        appendEscaped(key)
+    }
+
+    // 调用方已保证 data 容量足够（至少为最坏转义膨胀后的长度）
+    @Frozen
+    func writeEscapedAt(s: String, start: Int64): Int64 {
+        let arr = unsafe { s.rawData() }
+        let n = arr.size
+        var i: Int64 = 0
+        var src: Int64 = 0
+        var dst = start
+        while (i < n) {
+            let b = arr[i]
+            if (b == b'&' || b == b'<' || b == b'>' || b == b'"') {
+                if (i > src) {
+                    arr.copyTo(data, src, dst, i - src)
+                    dst += i - src
+                }
+                if (b == b'&') {
+                    data[dst] = b'&'
+                    data[dst + 1] = b'a'
+                    data[dst + 2] = b'm'
+                    data[dst + 3] = b'p'
+                    data[dst + 4] = b';'
+                    dst += 5
+                } else if (b == b'<') {
+                    data[dst] = b'&'
+                    data[dst + 1] = b'l'
+                    data[dst + 2] = b't'
+                    data[dst + 3] = b';'
+                    dst += 4
+                } else if (b == b'>') {
+                    data[dst] = b'&'
+                    data[dst + 1] = b'g'
+                    data[dst + 2] = b't'
+                    data[dst + 3] = b';'
+                    dst += 4
+                } else {
+                    data[dst] = b'&'
+                    data[dst + 1] = b'q'
+                    data[dst + 2] = b'u'
+                    data[dst + 3] = b'o'
+                    data[dst + 4] = b't'
+                    data[dst + 5] = b';'
+                    dst += 6
+                }
+                src = i + 1
+            }
+            i++
+        }
+        if (src < n) {
+            arr.copyTo(data, src, dst, n - src)
+            dst += n - src
+        }
+        return dst
+    }
+
+    @Frozen
+    func writeTagAttrs(name: String, attrs: ArrayList<(String, ?String)>, voidElement: Bool): Unit {
+        var extra: Int64 = 2 + name.size
+        if (voidElement) {
+            extra += 2
+        }
+        for ((k, v) in attrs) {
+            extra += 1 + k.size * 6
+            if (let Some(value) <- v) {
+                extra += 3 + value.size * 6
+            }
+        }
+        let sz = size
+        if (sz + extra > data.size) {
+            grow(extra)
+        }
+        var dst = sz
+        data[dst] = b'<'
+        dst++
+        let nameArr = unsafe { name.rawData() }
+        let nameLen = nameArr.size
+        if (nameLen > 0) {
+            nameArr.copyTo(data, 0, dst, nameLen)
+            dst += nameLen
+        }
+        for ((k, v) in attrs) {
+            data[dst] = b' '
+            dst++
+            dst = writeEscapedAt(k, dst)
+            if (let Some(value) <- v) {
+                data[dst] = b'='
+                data[dst + 1] = b'"'
+                dst += 2
+                dst = writeEscapedAt(value, dst)
+                data[dst] = b'"'
+                dst++
+            }
+        }
+        if (voidElement) {
+            data[dst] = b' '
+            data[dst + 1] = b'/'
+            dst += 2
+        }
+        data[dst] = b'>'
+        dst++
+        size = dst
+        lastByte = b'>'
+    }
+
+    func finishString(): String {
+        return unsafe { String.withRawData(data[0..size]) }
+    }
+}
+
 public class HtmlWriter {
     private static let NO_ATTRIBUTES: HashMap<String, String> = EMPTY_MAP
 
-    private let buffer: StringBuilder
+    private let buffer: ?StringBuilder
+    private let fastBuf: ?HtmlBuffer
     private var lastChar: Byte = 0 // 只关注[\x0\n]所以用Byte类型
+
     public init(out: StringBuilder) {
-        this.buffer = out
+        this.buffer = Some(out)
+        this.fastBuf = None
     }
 
+    internal init(fastBuf: HtmlBuffer) {
+        this.buffer = None
+        this.fastBuf = Some(fastBuf)
+    }
+
+    internal func finishToString(): String {
+        if (let Some(f) <- fastBuf) {
+            return f.finishString()
+        }
+        if (let Some(b) <- buffer) {
+            return b.toString()
+        }
+        return ""
+    }
+
+    @Frozen
     public func raw(s: String): Unit {
+        if (let Some(f) <- fastBuf) {
+            f.appendAscii(s)
+            return
+        }
         append(s)
     }
 
     public func text(text: String): Unit {
+        if (let Some(f) <- fastBuf) {
+            f.appendEscaped(text)
+            return
+        }
         append(Escaping.escapeHtml(text))
     }
 
     public func tag(name: String): Unit {
+        if (let Some(f) <- fastBuf) {
+            f.appendByte(b'<')
+            f.appendAscii(name)
+            f.appendByte(b'>')
+            return
+        }
         tag(name, NO_ATTRIBUTES)
     }
 
@@ -474,6 +976,22 @@ public class HtmlWriter {
     }
 
     public func tag(name: String, attrs: ?HashMap<String, String>, voidElement: Bool): Unit {
+        if (let Some(f) <- fastBuf) {
+            f.appendByte(b'<')
+            f.appendAscii(name)
+            if (let Some(m) <- attrs) {
+                if (m.size > 0) {
+                    for ((k, v) in m) {
+                        f.appendQuotedAttr(k, v)
+                    }
+                }
+            }
+            if (voidElement) {
+                f.appendAscii(" /")
+            }
+            f.appendByte(b'>')
+            return
+        }
         append("<")
         append(name)
         if (attrs.isSome() && attrs.getOrThrow().size > 0) {
@@ -503,6 +1021,10 @@ public class HtmlWriter {
      * Write a tag with ordered attributes, optionally as a void element.
      */
     public func tag(name: String, attrs: ArrayList<(String, ?String)>, voidElement: Bool): Unit {
+        if (let Some(f) <- fastBuf) {
+            f.writeTagAttrs(name, attrs, voidElement)
+            return
+        }
         append("<")
         append(name)
         if (attrs.size > 0) {
@@ -535,20 +1057,51 @@ public class HtmlWriter {
      * Write a tag with ordered attributes, optionally as a void element.
      */
     public func tag(name: String, attrs: Attributes, voidElement: Bool): Unit {
-        tag(name, attrs.entries(), voidElement)
+        if (let Some(f) <- fastBuf) {
+            f.writeTagAttrs(name, attrs.rawValues(), voidElement)
+            return
+        }
+        append("<")
+        append(name)
+        let values = attrs.rawValues()
+        if (values.size > 0) {
+            for ((k, v) in values) {
+                append(" ")
+                append(Escaping.escapeHtml(k))
+                match (v) {
+                    case Some(value) =>
+                        append("=\"")
+                        append(Escaping.escapeHtml(value))
+                        append("\"")
+                    case None => ()
+                }
+            }
+        }
+        if (voidElement) {
+            append(" /")
+        }
+        append(">")
     }
 
     public func line(): Unit {
+        if (let Some(f) <- fastBuf) {
+            if (f.lastByte != 0 && f.lastByte != b'\n') {
+                f.appendByte(b'\n')
+            }
+            return
+        }
         if (lastChar != 0 && lastChar != b'\n') {
             append("\n")
         }
     }
 
     protected func append(s: String): Unit {
-        buffer.append(s)
-        let length = s.size
-        if (length != 0) {
-            lastChar = s[length - 1]
+        if (let Some(b) <- buffer) {
+            b.append(s)
+        }
+        let arr: Array<Byte> = unsafe { s.rawData() }
+        if (arr.size != 0) {
+            lastChar = arr[arr.size - 1]
         }
     }
 }
@@ -589,14 +1142,31 @@ public interface AttributesAwareAttributeProvider <: AttributeProvider {
     func setAttributes(node: Node, tagName: String, attributes: Attributes): Unit
 
     /**
+     * 可选优化钩子：声明该提供器是否可能为指定节点/标签追加或修改属性。
+     * 默认 true（保持原有对所有标签调用提供器的语义）；已知只处理特定节点类型的提供器可覆写为 false。
+     */
+    func shouldExtendAttributes(node: Node, tagName: String): Bool {
+        return true
+    }
+
+    /**
+     * 可选优化钩子：声明该提供器只会处理哪些 HTML 标签名。
+     * 返回 None 表示任意标签均可能处理（默认，保持原有语义）；返回集合时渲染器可跳过其它标签。
+     */
+    func getApplicableTags(): ?Array<String> {
+        return None
+    }
+
+    /**
      * Map-based overload required by {@link AttributeProvider}.
      *
      * @throws IllegalStateException always; the HTML renderer dispatches to the
      *     {@link Attributes} overload and this method must not be called directly
      */
-    func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit { // cjlint-ignore !G.FUN.02 接口方法签名要求
+    func setAttributes(node: Node, tagName: String, attributes: HashMap<String, String>): Unit {
         throw IllegalStateException(
-            "AttributesAwareAttributeProvider must be dispatched through the Attributes overload")
+            "AttributesAwareAttributeProvider must be dispatched through the Attributes overload"
+        )
     }
 }
 
@@ -674,9 +1244,10 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     public override func visit(paragraph: Paragraph): Unit {
-        let omitP: Bool = isInTightList(paragraph) || (context.shouldOmitSingleParagraphP() &&
-            paragraph.getParent().isSome() && paragraph.getParent().getOrThrow() is Document &&
-            paragraph.getPrevious().isNone() && paragraph.getNext().isNone())
+        let omitP: Bool = isInTightList(paragraph) ||
+            (context.shouldOmitSingleParagraphP() && paragraph.getParentFast().isSome() &&
+                paragraph.getParentFast().getOrThrow() is Document && paragraph.getPrevious().isNone() &&
+                paragraph.getNext().isNone())
         if (!omitP) {
             html.line()
             html.tag("p", getAttrs(paragraph, "p"))
@@ -861,8 +1432,11 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     private func isInTightList(paragraph: Paragraph): Bool {
-        if (let Some(parent) <- paragraph.getParent()) {
-            match (parent.getParent()) {
+        if (let Some(parent) <- paragraph.getParentFast()) {
+            if (!(parent is Block)) {
+                return false
+            }
+            match (parent.getParentFast()) {
                 case Some(list: ListBlock) => return list.isTight()
                 case _ => ()
             }
@@ -928,6 +1502,14 @@ public interface HtmlNodeRendererContext {
     func extendAttributes(node: Node, tagName: String, attributes: Attributes): Attributes
 
     /**
+     * 可选优化钩子：当前上下文是否存在可能为指定标签追加属性的提供器。
+     * 默认返回 true 保持通用语义；内置实现可按注册的属性提供器做廉价判断。
+     */
+    func mayHaveAttributeProviders(tagName: String): Bool {
+        return true
+    }
+
+    /**
      * @return the HTML writer to use
      */
     func getWriter(): HtmlWriter
@@ -975,3 +1557,484 @@ public interface HtmlNodeRendererContext {
  * @return a node renderer
  */
 public type HtmlNodeRendererFactory = (context: HtmlNodeRendererContext) -> NodeRenderer
+
+/**
+ * Fast path for the default HtmlRenderer configuration (no custom node renderers and no attribute
+ * providers). Dispatches directly on the concrete node type to avoid interface method-table
+ * lookups and per-tag Attributes allocations; output is identical to CoreHtmlNodeRenderer.
+ */
+public class FastHtmlNodeRenderer {
+    private static let HEADING_OPEN: Array<String> = ["", "<h1>", "<h2>", "<h3>", "<h4>", "<h5>", "<h6>"]
+    private static let HEADING_CLOSE: Array<String> = ["", "</h1>", "</h2>", "</h3>", "</h4>", "</h5>", "</h6>"]
+    private static let HEADING_TAGS: Array<String> = ["", "h1", "h2", "h3", "h4", "h5", "h6"]
+    private static let HEADING_BITS: Array<UInt64> = [0, 1, 2, 4, 8, 16, 32]
+    private static let BIT_P: UInt64 = 1 << 6
+    private static let BIT_BLOCKQUOTE: UInt64 = 1 << 7
+    private static let BIT_UL: UInt64 = 1 << 8
+    private static let BIT_OL: UInt64 = 1 << 9
+    private static let BIT_LI: UInt64 = 1 << 10
+    private static let BIT_PRE: UInt64 = 1 << 11
+    private static let BIT_CODE: UInt64 = 1 << 12
+    private static let BIT_HR: UInt64 = 1 << 13
+    private static let BIT_A: UInt64 = 1 << 14
+    private static let BIT_IMG: UInt64 = 1 << 15
+    private static let BIT_EM: UInt64 = 1 << 16
+    private static let BIT_STRONG: UInt64 = 1 << 17
+    private static let BIT_BR: UInt64 = 1 << 18
+
+    private let renderer: HtmlRenderer
+    private let html: HtmlWriter
+    private let context: HtmlRendererContextImpl
+    private let hybrid: Bool
+    private let useAttributes: Bool
+    private let attrsMask: UInt64
+
+    init(renderer: HtmlRenderer, html: HtmlWriter) {
+        this.renderer = renderer
+        this.html = html
+        this.context = HtmlRendererContextImpl(html, renderer)
+        this.hybrid = false
+        this.useAttributes = false
+        this.attrsMask = 0
+    }
+
+    init(renderer: HtmlRenderer, html: HtmlWriter, context: HtmlRendererContextImpl) {
+        this.renderer = renderer
+        this.html = html
+        this.context = context
+        this.hybrid = true
+        this.useAttributes = context.attributeProviders.size > 0
+        var mask: UInt64 = 0
+        if (this.useAttributes) {
+            if (context.mayHaveProvidersForTag("h1")) { mask |= 1 }
+            if (context.mayHaveProvidersForTag("h2")) { mask |= 2 }
+            if (context.mayHaveProvidersForTag("h3")) { mask |= 4 }
+            if (context.mayHaveProvidersForTag("h4")) { mask |= 8 }
+            if (context.mayHaveProvidersForTag("h5")) { mask |= 16 }
+            if (context.mayHaveProvidersForTag("h6")) { mask |= 32 }
+            if (context.mayHaveProvidersForTag("p")) { mask |= FastHtmlNodeRenderer.BIT_P }
+            if (context.mayHaveProvidersForTag("blockquote")) { mask |= FastHtmlNodeRenderer.BIT_BLOCKQUOTE }
+            if (context.mayHaveProvidersForTag("ul")) { mask |= FastHtmlNodeRenderer.BIT_UL }
+            if (context.mayHaveProvidersForTag("ol")) { mask |= FastHtmlNodeRenderer.BIT_OL }
+            if (context.mayHaveProvidersForTag("li")) { mask |= FastHtmlNodeRenderer.BIT_LI }
+            if (context.mayHaveProvidersForTag("pre")) { mask |= FastHtmlNodeRenderer.BIT_PRE }
+            if (context.mayHaveProvidersForTag("code")) { mask |= FastHtmlNodeRenderer.BIT_CODE }
+            if (context.mayHaveProvidersForTag("hr")) { mask |= FastHtmlNodeRenderer.BIT_HR }
+            if (context.mayHaveProvidersForTag("a")) { mask |= FastHtmlNodeRenderer.BIT_A }
+            if (context.mayHaveProvidersForTag("img")) { mask |= FastHtmlNodeRenderer.BIT_IMG }
+            if (context.mayHaveProvidersForTag("em")) { mask |= FastHtmlNodeRenderer.BIT_EM }
+            if (context.mayHaveProvidersForTag("strong")) { mask |= FastHtmlNodeRenderer.BIT_STRONG }
+            if (context.mayHaveProvidersForTag("br")) { mask |= FastHtmlNodeRenderer.BIT_BR }
+        }
+        this.attrsMask = mask
+    }
+
+    func render(root: Node): Unit {
+        if (hybrid && root.isCustomRender) {
+            context.renderCustom(root)
+        } else {
+            root.dispatchFastRender(this)
+        }
+    }
+
+    func renderUnknown(node: Node): Unit {
+        if (hybrid) {
+            context.renderCustom(node)
+        }
+    }
+
+    func visitChildren(parent: Node): Unit {
+        var node: ?Node = parent.getFirstChild()
+        while (let Some(v) <- node) {
+            node = v.getNext()
+            if (hybrid && v.isCustomRender) {
+                context.renderCustom(v)
+            } else {
+                v.dispatchFastRender(this)
+            }
+        }
+    }
+
+    private func extendAttrs(node: Node, tagName: String, attrs: Attributes): Attributes {
+        return context.applyAttributes(node, tagName, attrs)
+    }
+
+    private func uses(node: Node, tagName: String, bit: UInt64): Bool {
+        return (attrsMask & bit) != 0 && context.hasApplicableProviders(node, tagName)
+    }
+
+    func visitHeading(heading: Heading): Unit {
+        let level = heading.getLevel()
+        html.line()
+        if (level >= 1 && level <= 6) {
+            if ((attrsMask & HEADING_BITS[level]) != 0 &&
+                context.hasApplicableProviders(heading, HEADING_TAGS[level])) {
+                let htag: String = HEADING_TAGS[level]
+                html.tag(htag, extendAttrs(heading, htag, Attributes()))
+                visitChildren(heading)
+                html.raw(HEADING_CLOSE[level])
+            } else {
+                html.raw(HEADING_OPEN[level])
+                visitChildren(heading)
+                html.raw(HEADING_CLOSE[level])
+            }
+        } else {
+            let htag: String = "h${level}"
+            if (this.useAttributes && context.hasApplicableProviders(heading, htag)) {
+                html.tag(htag, extendAttrs(heading, htag, Attributes()))
+                visitChildren(heading)
+                html.raw("</${htag}>")
+            } else {
+                html.raw("<h${level}>")
+                visitChildren(heading)
+                html.raw("</h${level}>")
+            }
+        }
+        html.line()
+    }
+
+    func visitParagraph(paragraph: Paragraph): Unit {
+        let omitP: Bool = isInTightList(paragraph) ||
+            (renderer.omitSingleParagraphP && isOnlyParagraphOfDocument(paragraph))
+        if (!omitP) {
+            html.line()
+            if (uses(paragraph, "p", BIT_P)) {
+                html.tag("p", extendAttrs(paragraph, "p", Attributes()))
+            } else {
+                html.raw("<p>")
+            }
+        }
+        visitChildren(paragraph)
+        if (!omitP) {
+            html.raw("</p>")
+            html.line()
+        }
+    }
+
+    private func isOnlyParagraphOfDocument(paragraph: Paragraph): Bool {
+        if (let Some(parent) <- paragraph.getParentFast()) {
+            if (!(parent is Document)) {
+                return false
+            }
+        } else {
+            return false
+        }
+        return paragraph.getPrevious().isNone() && paragraph.getNext().isNone()
+    }
+
+    func visitBlockQuote(blockQuote: BlockQuote): Unit {
+        html.line()
+        if (uses(blockQuote, "blockquote", BIT_BLOCKQUOTE)) {
+            html.tag("blockquote", extendAttrs(blockQuote, "blockquote", Attributes()))
+        } else {
+            html.raw("<blockquote>")
+        }
+        html.line()
+        visitChildren(blockQuote)
+        html.line()
+        html.raw("</blockquote>")
+        html.line()
+    }
+
+    func visitBulletList(listBlock: BulletList): Unit {
+        if (uses(listBlock, "ul", BIT_UL)) {
+            renderListBlockWithAttrs(listBlock, "ul", extendAttrs(listBlock, "ul", Attributes()))
+        } else {
+            renderListBlock(listBlock, "ul")
+        }
+    }
+
+    private func renderListBlockWithAttrs(listBlock: ListBlock, tagName: String, attrs: Attributes): Unit {
+        html.line()
+        html.tag(tagName, attrs)
+        html.line()
+        visitChildren(listBlock)
+        html.line()
+        html.raw("</${tagName}>")
+        html.line()
+    }
+
+    func renderListBlock(listBlock: ListBlock, tagName: String): Unit {
+        html.line()
+        if (tagName == "ul") {
+            html.raw("<ul>")
+        } else {
+            html.raw("<ol>")
+        }
+        html.line()
+        visitChildren(listBlock)
+        html.line()
+        if (tagName == "ul") {
+            html.raw("</ul>")
+        } else {
+            html.raw("</ol>")
+        }
+        html.line()
+    }
+
+    func visitFencedCodeBlock(block: FencedCodeBlock): Unit {
+        let literal: String = block.getLiteral()
+        let info: String = block.getInfo()
+        html.line()
+        if (uses(block, "pre", BIT_PRE) || uses(block, "code", BIT_CODE)) {
+            let codeAttrs: Attributes = Attributes()
+            if (info.size > 0) {
+                let language: String = if (let Some(space) <- info.indexOf(" ")) {
+                    info[..space]
+                } else {
+                    info
+                }
+                codeAttrs.put("class", "language-${language}")
+            }
+            html.tag("pre", extendAttrs(block, "pre", Attributes()))
+            html.tag("code", extendAttrs(block, "code", codeAttrs))
+        } else {
+            html.raw("<pre>")
+            if (info.size > 0) {
+                let language: String = if (let Some(space) <- info.indexOf(" ")) {
+                    info[..space]
+                } else {
+                    info
+                }
+                html.raw("<code class=\"language-")
+                html.text(language)
+                html.raw("\">")
+            } else {
+                html.raw("<code>")
+            }
+        }
+        html.text(literal)
+        html.raw("</code></pre>")
+        html.line()
+    }
+
+    func visitHtmlBlock(block: HtmlBlock): Unit {
+        html.line()
+        if (renderer.escapeHtml) {
+            if (uses(block, "p", BIT_P)) {
+                html.tag("p", extendAttrs(block, "p", Attributes()))
+            } else {
+                html.raw("<p>")
+            }
+            html.text(block.getLiteral())
+            html.raw("</p>")
+        } else {
+            html.raw(block.getLiteral())
+        }
+        html.line()
+    }
+
+    func visitThematicBreak(thematicBreak: ThematicBreak): Unit {
+        html.line()
+        if (uses(thematicBreak, "hr", BIT_HR)) {
+            html.tag("hr", extendAttrs(thematicBreak, "hr", Attributes()), true)
+        } else {
+            html.raw("<hr />")
+        }
+        html.line()
+    }
+
+    func visitIndentedCodeBlock(block: IndentedCodeBlock): Unit {
+        html.line()
+        if (uses(block, "pre", BIT_PRE) || uses(block, "code", BIT_CODE)) {
+            html.tag("pre", extendAttrs(block, "pre", Attributes()))
+            html.tag("code", extendAttrs(block, "code", Attributes()))
+        } else {
+            html.raw("<pre><code>")
+        }
+        html.text(block.getLiteral())
+        html.raw("</code></pre>")
+        html.line()
+    }
+
+    func visitLink(link: Link): Unit {
+        var url: String = link.getDestination()
+        if (renderer.sanitizeUrls) {
+            url = renderer.urlSanitizer.sanitizeLinkUrl(url)
+        }
+        if (renderer.percentEncodeUrls) {
+            url = Escaping.percentEncodeUrl(url)
+        }
+        if (uses(link, "a", BIT_A)) {
+            let attrs: Attributes = Attributes()
+            if (renderer.sanitizeUrls) {
+                attrs.put("rel", "nofollow")
+            }
+            attrs.put("href", url)
+            if (let Some(title) <- link.getTitle()) {
+                attrs.put("title", title)
+            }
+            html.tag("a", extendAttrs(link, "a", attrs))
+        } else {
+            html.raw("<a")
+            if (renderer.sanitizeUrls) {
+                html.raw(" rel=\"nofollow\"")
+            }
+            html.raw(" href=\"")
+            html.text(url)
+            html.raw("\"")
+            if (let Some(title) <- link.getTitle()) {
+                html.raw(" title=\"")
+                html.text(title)
+                html.raw("\"")
+            }
+            html.raw(">")
+        }
+        visitChildren(link)
+        html.raw("</a>")
+    }
+
+    func visitListItem(listItem: ListItem): Unit {
+        if (uses(listItem, "li", BIT_LI)) {
+            html.tag("li", extendAttrs(listItem, "li", Attributes()))
+        } else {
+            html.raw("<li>")
+        }
+        visitChildren(listItem)
+        html.raw("</li>")
+        html.line()
+    }
+
+    func visitOrderedList(list: OrderedList): Unit {
+        let start: Int = list.getStartNumber()
+        if (uses(list, "ol", BIT_OL)) {
+            let attrs: Attributes = Attributes()
+            if (start != 1) {
+                attrs.put("start", start.toString())
+            }
+            renderListBlockWithAttrs(list, "ol", extendAttrs(list, "ol", attrs))
+        } else {
+            html.line()
+            if (start != 1) {
+                html.raw("<ol start=\"${start}\">")
+            } else {
+                html.raw("<ol>")
+            }
+            html.line()
+            visitChildren(list)
+            html.line()
+            html.raw("</ol>")
+            html.line()
+        }
+    }
+
+    func visitImage(image: Image): Unit {
+        var url: String = image.getDestination()
+        if (renderer.sanitizeUrls) {
+            url = renderer.urlSanitizer.sanitizeImageUrl(url)
+        }
+        if (renderer.percentEncodeUrls) {
+            url = Escaping.percentEncodeUrl(url)
+        }
+        let altText: String = collectAltText(image)
+        if (uses(image, "img", BIT_IMG)) {
+            let attrs: Attributes = Attributes()
+            attrs.put("src", url)
+            attrs.put("alt", altText)
+            if (let Some(title) <- image.getTitle()) {
+                attrs.put("title", title)
+            }
+            html.tag("img", extendAttrs(image, "img", attrs), true)
+        } else {
+            html.raw("<img src=\"")
+            html.text(url)
+            html.raw("\" alt=\"")
+            html.text(altText)
+            html.raw("\"")
+            if (let Some(title) <- image.getTitle()) {
+                html.raw(" title=\"")
+                html.text(title)
+                html.raw("\"")
+            }
+            html.raw(" />")
+        }
+    }
+
+    private func collectAltText(image: Image): String {
+        let sb = StringBuilder()
+        collectAltChildren(image, sb)
+        return sb.toString()
+    }
+
+    private func collectAltChildren(parent: Node, sb: StringBuilder): Unit {
+        var node: ?Node = parent.getFirstChild()
+        while (let Some(v) <- node) {
+            node = v.getNext()
+            match (v) {
+                case t: Text => sb.append(t.getLiteral())
+                case c: Code => sb.append(c.getLiteral())
+                case _: SoftLineBreak => sb.append('\n')
+                case _: HardLineBreak => sb.append('\n')
+                case _ => collectAltChildren(v, sb)
+            }
+        }
+    }
+
+    func visitEmphasis(emphasis: Emphasis): Unit {
+        if (uses(emphasis, "em", BIT_EM)) {
+            html.tag("em", extendAttrs(emphasis, "em", Attributes()))
+        } else {
+            html.raw("<em>")
+        }
+        visitChildren(emphasis)
+        html.raw("</em>")
+    }
+
+    func visitStrongEmphasis(strong: StrongEmphasis): Unit {
+        if (uses(strong, "strong", BIT_STRONG)) {
+            html.tag("strong", extendAttrs(strong, "strong", Attributes()))
+        } else {
+            html.raw("<strong>")
+        }
+        visitChildren(strong)
+        html.raw("</strong>")
+    }
+
+    func visitText(text: Text): Unit {
+        html.text(text.getLiteral())
+    }
+
+    func visitSoftLineBreak(): Unit {
+        html.raw(renderer.softbreak)
+    }
+
+    func visitCode(code: Code): Unit {
+        if (uses(code, "code", BIT_CODE)) {
+            html.tag("code", extendAttrs(code, "code", Attributes()))
+        } else {
+            html.raw("<code>")
+        }
+        html.text(code.getLiteral())
+        html.raw("</code>")
+    }
+
+    func visitHtmlInline(htmlInline: HtmlInline): Unit {
+        if (renderer.escapeHtml) {
+            html.text(htmlInline.getLiteral())
+        } else {
+            html.raw(htmlInline.getLiteral())
+        }
+    }
+
+    func visitHardLineBreak(hardLineBreak: HardLineBreak): Unit {
+        if (uses(hardLineBreak, "br", BIT_BR)) {
+            html.tag("br", extendAttrs(hardLineBreak, "br", Attributes()), true)
+        } else {
+            html.raw("<br />")
+        }
+        html.line()
+    }
+
+    private func isInTightList(paragraph: Paragraph): Bool {
+        if (let Some(parent) <- paragraph.getParentFast()) {
+            if (!(parent is Block)) {
+                return false
+            }
+            match (parent.getParentFast()) {
+                case Some(list: ListBlock) => return list.isTight()
+                case _ => ()
+            }
+        }
+        return false
+    }
+}

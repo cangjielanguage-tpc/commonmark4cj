@@ -44,6 +44,10 @@ class FootnoteBlockParser <: AbstractBlockParser {
 }
 
 class FootnoteBlockParserFactory <: AbstractBlockParserFactory {
+    public func getFastStartKind(): Int64 {
+        return 14
+    }
+
     public func tryStart(state: ParserState, _: MatchedBlockParser): Option<BlockStart> {
         if (state.getIndent() >= Parsing.CODE_BLOCK_INDENT) {
             return BlockStart.none()

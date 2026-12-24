@@ -17,13 +17,23 @@ public class AutolinkInlineParser <: InlineContentParser {
 
     // @Override
     public func tryParse(inlineParserState: InlineParserState): ParsedInline {
-        let scanner: Scanner = inlineParserState.getScanner()
+        if (let Some(v) <- tryParseFastImpl(inlineParserState.getScanner())) {
+            return v
+        }
+        return ParsedInline.none()
+    }
+
+    func tryParseFast(ip: InlineParserImpl): ?ParsedInlineImpl {
+        return tryParseFastImpl(ip.getScanner())
+    }
+
+    private func tryParseFastImpl(scanner: Scanner): ?ParsedInlineImpl {
         scanner.next()
         let textStart: SourcePosition = scanner.position()
         if (scanner.find(ANGLE_BRACKETS) > 0) {
             if (scanner.peek() != b'>') {
                 // Stopped at another '<', so this isn't an autolink.
-                return ParsedInline.none()
+                return None
             }
             let textSource: SourceLines = scanner.getSource(textStart, scanner.position())
             let content: String = textSource.getContent()
@@ -41,10 +51,10 @@ public class AutolinkInlineParser <: InlineContentParser {
                 let text: Text = Text(content)
                 text.setSourceSpans(textSource.getSourceSpans())
                 link.appendChild(text)
-                return ParsedInline.of(link, scanner.position())
+                return Some(ParsedInlineImpl(link, scanner.position()))
             }
         }
-        return ParsedInline.none()
+        return None
     }
 }
 

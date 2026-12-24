@@ -71,17 +71,40 @@ class AlertBlockParserFactory <: AbstractBlockParserFactory {
         this.nestedAlertsAllowed = nestedAlertsAllowed
     }
 
+    public func getFastStartKind(): Int64 {
+        return 12
+    }
+
     public func tryStart(state: ParserState, matchedBlockParser: MatchedBlockParser): Option<BlockStart> {
         if (state.getIndent() >= Parsing.CODE_BLOCK_INDENT) {
+            return BlockStart.none()
+        }
+
+        let line = state.getLine().getContent()
+        let nextNonSpace = state.getNextNonSpaceIndex()
+        if (nextNonSpace >= line.size) {
+            return BlockStart.none()
+        }
+        let first = line[nextNonSpace]
+        if (first == b'>') {
+            var j = nextNonSpace + 1
+            if (Characters.isSpaceOrTab(line, j)) {
+                j++
+            }
+            if (j + 1 >= line.size || line[j] != b'[' || line[j + 1] != b'!') {
+                return BlockStart.none()
+            }
+        } else if (first == b'[') {
+            if (nextNonSpace + 1 >= line.size || line[nextNonSpace + 1] != b'!') {
+                return BlockStart.none()
+            }
+        } else {
             return BlockStart.none()
         }
 
         if (!nestedAlertsAllowed && !isAtRoot(matchedBlockParser.getMatchedBlockParser().getBlock())) {
             return BlockStart.none()
         }
-
-        let line = state.getLine().getContent()
-        let nextNonSpace = state.getNextNonSpaceIndex()
 
         // Case A: Fresh start. Line begins with '>'.
         if (nextNonSpace < line.size && line[nextNonSpace] == b'>') {

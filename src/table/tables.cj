@@ -20,16 +20,27 @@ public abstract class TableNodeRenderer <: NodeRenderer {
     }
 
     public override func render(node: Node): Unit {
-        if (let n: TableBlock <- node) {
-            renderBlock(n)
-        } else if (let n: TableHead <- node) {
-            renderHead(n)
-        } else if (let n: TableBody <- node) {
-            renderBody(n)
-        } else if (let n: TableRow <- node) {
-            renderRow(n)
-        } else if (let n: TableCell <- node) {
-            renderCell(n)
+        let kind = node.getFastKind()
+        if (kind == 115) {
+            if (let n: TableCell <- node) {
+                renderCell(n)
+            }
+        } else if (kind == 114) {
+            if (let n: TableRow <- node) {
+                renderRow(n)
+            }
+        } else if (kind == 111) {
+            if (let n: TableBlock <- node) {
+                renderBlock(n)
+            }
+        } else if (kind == 112) {
+            if (let n: TableHead <- node) {
+                renderHead(n)
+            }
+        } else if (kind == 113) {
+            if (let n: TableBody <- node) {
+                renderBody(n)
+            }
         }
     }
 
@@ -45,12 +56,20 @@ public abstract class TableNodeRenderer <: NodeRenderer {
 }
 
 public class TableBlock <: CustomBlock {
+    public init() {
+        this.fastKind = 111
+    }
+
     public override func getNodeType(): NodeType {
         return TableBlockType
     }
 }
 
 public class TableBody <: CustomNode {
+    public init() {
+        this.fastKind = 113
+    }
+
     public override func getNodeType(): NodeType {
         return TableBodyType
     }
@@ -60,6 +79,10 @@ public class TableCell <: CustomNode {
     private var header: Bool = false
     private var alignment: ?Alignment = None
     private var width: Int = 0
+
+    public init() {
+        this.fastKind = 115
+    }
 
     /**
      * @return whether the cell is a header or not
@@ -133,12 +156,20 @@ class TableCellInfo {
 }
 
 public class TableHead <: CustomNode {
+    public init() {
+        this.fastKind = 112
+    }
+
     public override func getNodeType(): NodeType {
         return TableHeadType
     }
 }
 
 public class TableRow <: CustomNode {
+    public init() {
+        this.fastKind = 114
+    }
+
     public override func getNodeType(): NodeType {
         return TableRowType
     }
@@ -251,53 +282,184 @@ class TableMarkdownNodeRendererFactory <: MarkdownNodeRendererFactory {
 class TableHtmlNodeRenderer <: TableNodeRenderer {
     private let context: HtmlNodeRendererContext
     private let htmlWriter: HtmlWriter
+    private let extendTable: Bool
+    private let extendThead: Bool
+    private let extendTbody: Bool
+    private let extendTr: Bool
+    private let extendTh: Bool
+    private let extendTd: Bool
 
     public init(context: HtmlNodeRendererContext) {
         this.htmlWriter = context.getWriter()
         this.context = context
+        this.extendTable = context.mayHaveAttributeProviders("table")
+        this.extendThead = context.mayHaveAttributeProviders("thead")
+        this.extendTbody = context.mayHaveAttributeProviders("tbody")
+        this.extendTr = context.mayHaveAttributeProviders("tr")
+        this.extendTh = context.mayHaveAttributeProviders("th")
+        this.extendTd = context.mayHaveAttributeProviders("td")
     }
 
     protected func renderBlock(tableBlock: TableBlock): Unit {
         htmlWriter.line()
-        htmlWriter.tag("table", getAttributes(tableBlock, "table"))
-        renderChildren(tableBlock, {v: Node => context.render(v)})
-        htmlWriter.tag("/table")
+        if (extendTable) {
+            let attributes = getAttributes(tableBlock, "table")
+            if (attributes.isEmpty()) {
+                htmlWriter.raw("<table>")
+            } else {
+                htmlWriter.tag("table", attributes)
+            }
+        } else {
+            htmlWriter.raw("<table>")
+        }
+        renderTableBlockChildren(tableBlock)
+        htmlWriter.raw("</table>")
         htmlWriter.line()
+    }
+
+    private func renderTableBlockChildren(parent: Node): Unit {
+        var child = parent.getFirstChild()
+        while (let Some(v) <- child) {
+            child = v.getNext()
+            let kind = v.getFastKind()
+            if (kind == 112) {
+                if (let head: TableHead <- v) {
+                    renderHead(head)
+                    continue
+                }
+            } else if (kind == 113) {
+                if (let body: TableBody <- v) {
+                    renderBody(body)
+                    continue
+                }
+            }
+            context.render(v)
+        }
     }
 
     protected func renderHead(tableHead: TableHead): Unit {
         htmlWriter.line()
-        htmlWriter.tag("thead", getAttributes(tableHead, "thead"))
-        renderChildren(tableHead, {v: Node => context.render(v)})
-        htmlWriter.tag("/thead")
+        if (extendThead) {
+            let attributes = getAttributes(tableHead, "thead")
+            if (attributes.isEmpty()) {
+                htmlWriter.raw("<thead>")
+            } else {
+                htmlWriter.tag("thead", attributes)
+            }
+        } else {
+            htmlWriter.raw("<thead>")
+        }
+        renderTableSectionChildren(tableHead)
+        htmlWriter.raw("</thead>")
         htmlWriter.line()
+    }
+
+    private func renderTableSectionChildren(parent: Node): Unit {
+        var child = parent.getFirstChild()
+        while (let Some(v) <- child) {
+            child = v.getNext()
+            if (v.getFastKind() == 114) {
+                if (let row: TableRow <- v) {
+                    renderRow(row)
+                    continue
+                }
+            }
+            context.render(v)
+        }
     }
 
     protected func renderBody(tableBody: TableBody): Unit {
         htmlWriter.line()
-        htmlWriter.tag("tbody", getAttributes(tableBody, "tbody"))
-        renderChildren(tableBody, {v: Node => context.render(v)})
-        htmlWriter.tag("/tbody")
+        if (extendTbody) {
+            let attributes = getAttributes(tableBody, "tbody")
+            if (attributes.isEmpty()) {
+                htmlWriter.raw("<tbody>")
+            } else {
+                htmlWriter.tag("tbody", attributes)
+            }
+        } else {
+            htmlWriter.raw("<tbody>")
+        }
+        renderTableSectionChildren(tableBody)
+        htmlWriter.raw("</tbody>")
         htmlWriter.line()
     }
 
     protected func renderRow(tableRow: TableRow): Unit {
         htmlWriter.line()
-        htmlWriter.tag("tr", getAttributes(tableRow, "tr"))
-        renderChildren(tableRow, {v: Node => context.render(v)})
-        htmlWriter.tag("/tr")
+        if (extendTr) {
+            let attributes = getAttributes(tableRow, "tr")
+            if (attributes.isEmpty()) {
+                htmlWriter.raw("<tr>")
+            } else {
+                htmlWriter.tag("tr", attributes)
+            }
+        } else {
+            htmlWriter.raw("<tr>")
+        }
+        renderTableRowChildren(tableRow)
+        htmlWriter.raw("</tr>")
         htmlWriter.line()
     }
 
+    private func renderTableRowChildren(parent: Node): Unit {
+        var child = parent.getFirstChild()
+        while (let Some(v) <- child) {
+            child = v.getNext()
+            if (v.getFastKind() == 115) {
+                if (let cell: TableCell <- v) {
+                    renderCell(cell)
+                    continue
+                }
+            }
+            context.render(v)
+        }
+    }
+
+    private func renderTableChildren(parent: Node): Unit {
+        var child = parent.getFirstChild()
+        while (let Some(v) <- child) {
+            child = v.getNext()
+            context.render(v)
+        }
+    }
+
     protected func renderCell(tableCell: TableCell): Unit {
-        var tagName: String = "td"
-        if (tableCell.isHeader()) {
-            tagName = "th"
+        let isHeader = tableCell.isHeader()
+        let tagName = if (isHeader) {
+            "th"
+        } else {
+            "td"
         }
         htmlWriter.line()
-        htmlWriter.tag(tagName, getCellAttributes(tableCell, tagName))
-        renderChildren(tableCell, {v: Node => context.render(v)})
-        htmlWriter.tag("/" + tagName)
+        if ((isHeader && extendTh) || (!isHeader && extendTd)) {
+            htmlWriter.tag(tagName, getCellAttributes(tableCell, tagName))
+        } else if (let Some(alignment) <- tableCell.getAlignment()) {
+            let open = if (isHeader) {
+                match (alignment) {
+                    case LEFT => "<th align=\"left\">"
+                    case CENTER => "<th align=\"center\">"
+                    case RIGHT => "<th align=\"right\">"
+                }
+            } else {
+                match (alignment) {
+                    case LEFT => "<td align=\"left\">"
+                    case CENTER => "<td align=\"center\">"
+                    case RIGHT => "<td align=\"right\">"
+                }
+            }
+            htmlWriter.raw(open)
+        } else if (isHeader) {
+            htmlWriter.raw("<th>")
+        } else {
+            htmlWriter.raw("<td>")
+        }
+        renderTableChildren(tableCell)
+        if (isHeader) {
+            htmlWriter.raw("</th>")
+        } else {
+            htmlWriter.raw("</td>")
+        }
         htmlWriter.line()
     }
 

@@ -46,9 +46,26 @@ public class HtmlInlineParser <: InlineContentParser {
     private var noCdataEnd: Bool = false
     private var noDeclarationEnd: Bool = false
 
+    internal func resetState(): Unit {
+        noProcessingInstructionEnd = false
+        noCommentEnd = false
+        noCdataEnd = false
+        noDeclarationEnd = false
+    }
+
     // @Override
     public func tryParse(inlineParserState: InlineParserState): ParsedInline {
-        let scanner: Scanner = inlineParserState.getScanner()
+        if (let Some(v) <- tryParseFastImpl(inlineParserState.getScanner())) {
+            return v
+        }
+        return ParsedInline.none()
+    }
+
+    func tryParseFast(ip: InlineParserImpl): ?ParsedInlineImpl {
+        return tryParseFastImpl(ip.getScanner())
+    }
+
+    private func tryParseFastImpl(scanner: Scanner): ?ParsedInlineImpl {
         let start: SourcePosition = scanner.position()
         // Skip over `<`
         scanner.next()
@@ -85,13 +102,13 @@ public class HtmlInlineParser <: InlineContentParser {
             }
         }
 
-        return ParsedInline.none()
+        return None
     }
 
-    private static func htmlInline(start: SourcePosition, scanner: Scanner): ParsedInline {
-        let text: String = scanner.getSource(start, scanner.position()).getContent()
+    private static func htmlInline(start: SourcePosition, scanner: Scanner): ?ParsedInlineImpl {
+        let text: String = scanner.getSourceContent(start, scanner.position())
         let node: HtmlInline = HtmlInline(text)
-        return ParsedInline.of(node, scanner.position())
+        return Some(ParsedInlineImpl(node, scanner.position()))
     }
 
     private static func tryOpenTag(scanner: Scanner): Bool {

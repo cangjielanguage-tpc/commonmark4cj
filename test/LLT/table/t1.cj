@@ -1,6 +1,6 @@
 // DEPENDENCE: ../z_test.cj
 // EXEC: cjc %import-path %L %l %f z_test.cj --test
-// EXEC: ./main --filter=*.t5
+// EXEC: ./main
 
 import commonmark4cj.commonmark.*
 import commonmark4cj.table.*

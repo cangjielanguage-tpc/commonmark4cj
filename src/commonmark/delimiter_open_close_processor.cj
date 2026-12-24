@@ -106,6 +106,54 @@ public class DelimiterOpenCloseContext {
     }
 }
 
+func isAsciiPunctuationCode(code: UInt32): Bool {
+    return (code >= 33 && code <= 47) || (code >= 58 && code <= 64) ||
+        (code >= 91 && code <= 96) || (code >= 123 && code <= 126)
+}
+
+func isAsciiWhitespaceCode(code: UInt32): Bool {
+    return code == 32 || code == 9 || code == 10 || code == 12 || code == 13
+}
+
+func defaultDelimiterOpenCloseCore(delimiterChar: Rune, before: Rune, after: Rune): (Bool, Bool) {
+    let bc = UInt32(before)
+    let ac = UInt32(after)
+    let beforeIsPunctuation = before == Scanner.END_RUNE || if (bc < 128) {
+        isAsciiPunctuationCode(bc)
+    } else {
+        Characters.isPunctuationCodePoint(before)
+    }
+    let beforeIsWhitespace = before == Scanner.END_RUNE || if (bc < 128) {
+        isAsciiWhitespaceCode(bc)
+    } else {
+        Characters.isWhitespaceCodePoint(before)
+    }
+    let afterIsPunctuation = after == Scanner.END_RUNE || if (ac < 128) {
+        isAsciiPunctuationCode(ac)
+    } else {
+        Characters.isPunctuationCodePoint(after)
+    }
+    let afterIsWhitespace = after == Scanner.END_RUNE || if (ac < 128) {
+        isAsciiWhitespaceCode(ac)
+    } else {
+        Characters.isWhitespaceCodePoint(after)
+    }
+
+    let leftFlanking = !afterIsWhitespace && (!afterIsPunctuation || beforeIsWhitespace || beforeIsPunctuation)
+    let rightFlanking = !beforeIsWhitespace && (!beforeIsPunctuation || afterIsWhitespace || afterIsPunctuation)
+
+    let canOpen: Bool
+    let canClose: Bool
+    if (delimiterChar == r'_') {
+        canOpen = leftFlanking && (!rightFlanking || beforeIsPunctuation)
+        canClose = rightFlanking && (!leftFlanking || afterIsPunctuation)
+    } else {
+        canOpen = leftFlanking
+        canClose = rightFlanking
+    }
+    return (canOpen, canClose)
+}
+
 func defaultDelimiterOpenClose(
     delimiterChar: Rune,
     before: Rune,

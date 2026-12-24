@@ -10,6 +10,7 @@ public class TaskListItemMarker <: CustomNode {
 
     public init(checked: Bool) {
         this.checked = checked
+        this.fastKind = 151
     }
 
     public func isChecked(): Bool {

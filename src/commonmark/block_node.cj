@@ -1,7 +1,10 @@
 package commonmark4cj.commonmark
 
 public abstract class Block <: Node {
-    public open func getParent(): ?Node {
+    public init() {
+    }
+
+    public open override func getParent(): ?Node {
         let parent: ?Node = super.getParent()
         return match (parent) {
             case Some(v: Block) => v
@@ -22,6 +25,10 @@ public open class BlockQuote <: Block {
         visitor.visit(this)
     }
 
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitBlockQuote(this)
+    }
+
     public open func getNodeType(): NodeType {
         return BlockQuoteType
     }
@@ -34,11 +41,15 @@ public open class HtmlBlock <: Block {
         visitor.visit(this)
     }
 
-    public open func getLiteral(): String {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitHtmlBlock(this)
+    }
+
+    public func getLiteral(): String {
         return literal
     }
 
-    public open func setLiteral(literal: String): Unit {
+    public func setLiteral(literal: String): Unit {
         this.literal = literal
     }
 
@@ -48,6 +59,11 @@ public open class HtmlBlock <: Block {
 }
 
 public abstract class CustomBlock <: Block {
+    public init() {
+        super()
+        this.isCustomRender = true
+    }
+
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
     }
@@ -60,14 +76,18 @@ public open class ThematicBreak <: Block {
         visitor.visit(this)
     }
 
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitThematicBreak(this)
+    }
+
     /**
      * @return the source literal that represents this node, if available
      */
-    public open func getLiteral(): ?String {
+    public func getLiteral(): ?String {
         return literal
     }
 
-    public open func setLiteral(literal: String): Unit {
+    public func setLiteral(literal: String): Unit {
         this.literal = Some(literal)
     }
 
@@ -81,6 +101,10 @@ public open class Document <: Block {
         visitor.visit(this)
     }
 
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitChildren(this)
+    }
+
     public open func getNodeType(): NodeType {
         return DocumentType
     }
@@ -89,6 +113,10 @@ public open class Document <: Block {
 public open class Paragraph <: Block {
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
+    }
+
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitParagraph(this)
     }
 
     public open func getNodeType(): NodeType {
@@ -103,11 +131,15 @@ public open class IndentedCodeBlock <: Block {
         visitor.visit(this)
     }
 
-    public open func getLiteral(): String {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitIndentedCodeBlock(this)
+    }
+
+    public func getLiteral(): String {
         return literal
     }
 
-    public open func setLiteral(literal: String): Unit {
+    public func setLiteral(literal: String): Unit {
         this.literal = literal
     }
 
@@ -131,12 +163,22 @@ public open class FencedCodeBlock <: Block {
         visitor.visit(this)
     }
 
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitFencedCodeBlock(this)
+    }
+
     /**
      * @return the fence character that was used, e.g. ` or ~, if available, or None otherwise
      */
-    public open func getFenceCharacter(): ?String {
+    public func getFenceCharacter(): ?String {
         if (let Some(value) <- fenceCharacter) {
             return value
+        }
+        if (fenceChar == r'`') {
+            return Some("`")
+        }
+        if (fenceChar == r'~') {
+            return Some("~")
         }
         if (fenceChar != NULL_CHAR) {
             return Some("${fenceChar}")
@@ -144,23 +186,23 @@ public open class FencedCodeBlock <: Block {
         return None
     }
 
-    public open func setFenceCharacter(fenceCharacter: String): Unit {
+    public func setFenceCharacter(fenceCharacter: String): Unit {
         this.fenceCharacter = Some(fenceCharacter)
     }
 
-    public open func getFenceChar(): Rune {
+    public func getFenceChar(): Rune {
         return fenceChar
     }
 
-    public open func setFenceChar(fenceChar: Rune): Unit {
+    public func setFenceChar(fenceChar: Rune): Unit {
         this.fenceChar = fenceChar
     }
 
-    public open func getFenceLength(): Int64 {
+    public func getFenceLength(): Int64 {
         return fenceLength
     }
 
-    public open func setFenceLength(fenceLength: Int64): Unit {
+    public func setFenceLength(fenceLength: Int64): Unit {
         this.fenceLength = fenceLength
     }
 
@@ -168,7 +210,7 @@ public open class FencedCodeBlock <: Block {
      * @return the length of the opening fence (how many of {@link #getFenceChar()} were used
      *     to start the code block) if available, or None otherwise
      */
-    public open func getOpeningFenceLength(): ?Int64 {
+    public func getOpeningFenceLength(): ?Int64 {
         return openingFenceLength
     }
 
@@ -177,7 +219,7 @@ public open class FencedCodeBlock <: Block {
      *
      * @throws IllegalArgumentException if {@code openingFenceLength} is less than 3
      */
-    public open func setOpeningFenceLength(openingFenceLength: Int64): Unit {
+    public func setOpeningFenceLength(openingFenceLength: Int64): Unit {
         if (openingFenceLength < 3) {
             throw IllegalArgumentException("openingFenceLength needs to be >= 3")
         }
@@ -189,7 +231,7 @@ public open class FencedCodeBlock <: Block {
      * @return the length of the closing fence (how many of {@link #getFenceChar()} were used
      *     to end the code block) if available, or None otherwise
      */
-    public open func getClosingFenceLength(): ?Int64 {
+    public func getClosingFenceLength(): ?Int64 {
         return closingFenceLength
     }
 
@@ -198,7 +240,7 @@ public open class FencedCodeBlock <: Block {
      *
      * @throws IllegalArgumentException if {@code closingFenceLength} is less than 3
      */
-    public open func setClosingFenceLength(closingFenceLength: Int64): Unit {
+    public func setClosingFenceLength(closingFenceLength: Int64): Unit {
         if (closingFenceLength < 3) {
             throw IllegalArgumentException("closingFenceLength needs to be >= 3")
         }
@@ -220,27 +262,27 @@ public open class FencedCodeBlock <: Block {
         }
     }
 
-    public open func getFenceIndent(): Int64 {
+    public func getFenceIndent(): Int64 {
         return fenceIndent
     }
 
-    public open func setFenceIndent(fenceIndent: Int64): Unit {
+    public func setFenceIndent(fenceIndent: Int64): Unit {
         this.fenceIndent = fenceIndent
     }
 
-    public open func getInfo(): String {
+    public func getInfo(): String {
         return info
     }
 
-    public open func setInfo(info: String): Unit {
+    public func setInfo(info: String): Unit {
         this.info = info
     }
 
-    public open func getLiteral(): String {
+    public func getLiteral(): String {
         return literal
     }
 
-    public open func setLiteral(literal: String): Unit {
+    public func setLiteral(literal: String): Unit {
         this.literal = literal
     }
 
@@ -253,19 +295,27 @@ public open class ListItem <: Block {
     private var markerIndent: ?Int64 = None
     private var contentIndent: ?Int64 = None
 
+    public init() {
+        this.fastKind = 3
+    }
+
     public open func accept(visitor: Visitor): Unit {
         visitor.visit(this)
+    }
+
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitListItem(this)
     }
 
     /**
      * @return the indent of the marker such as "-" or "1." in columns (spaces or tab stop of 4)
      *     if available, or None otherwise
      */
-    public open func getMarkerIndent(): ?Int64 {
+    public func getMarkerIndent(): ?Int64 {
         return markerIndent
     }
 
-    public open func setMarkerIndent(markerIndent: Int64): Unit {
+    public func setMarkerIndent(markerIndent: Int64): Unit {
         this.markerIndent = Some(markerIndent)
     }
 
@@ -274,11 +324,11 @@ public open class ListItem <: Block {
      *     otherwise. The content indent is counted from the beginning of the line and includes the
      *     marker on the first line.
      */
-    public open func getContentIndent(): ?Int64 {
+    public func getContentIndent(): ?Int64 {
         return contentIndent
     }
 
-    public open func setContentIndent(contentIndent: Int64): Unit {
+    public func setContentIndent(contentIndent: Int64): Unit {
         this.contentIndent = Some(contentIndent)
     }
 
@@ -294,11 +344,15 @@ public open class Heading <: Block {
         visitor.visit(this)
     }
 
-    public open func getLevel(): Int64 {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitHeading(this)
+    }
+
+    public func getLevel(): Int64 {
         return level
     }
 
-    public open func setLevel(level: Int64): Unit {
+    public func setLevel(level: Int64): Unit {
         this.level = level
     }
 
@@ -310,11 +364,11 @@ public open class Heading <: Block {
 public abstract class ListBlock <: Block {
     private var tight: Bool = false
 
-    public open func isTight(): Bool {
+    public func isTight(): Bool {
         return tight
     }
 
-    public open func setTight(tight: Bool): Unit {
+    public func setTight(tight: Bool): Unit {
         this.tight = tight
     }
 }
@@ -330,11 +384,15 @@ public open class BulletList <: ListBlock {
         visitor.visit(this)
     }
 
-    public open func getBulletMarker(): Rune {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitBulletList(this)
+    }
+
+    public func getBulletMarker(): Rune {
         return bulletMarker
     }
 
-    public open func setBulletMarker(bulletMarker: Rune): Unit {
+    public func setBulletMarker(bulletMarker: Rune): Unit {
         this.bulletMarker = bulletMarker
     }
 
@@ -356,19 +414,23 @@ public open class OrderedList <: ListBlock {
         visitor.visit(this)
     }
 
-    public open func getStartNumber(): Int64 {
+    protected override func fastRender(renderer: FastHtmlNodeRenderer): Unit {
+        renderer.visitOrderedList(this)
+    }
+
+    public func getStartNumber(): Int64 {
         return startNumber
     }
 
-    public open func setStartNumber(startNumber: Int64): Unit {
+    public func setStartNumber(startNumber: Int64): Unit {
         this.startNumber = startNumber
     }
 
-    public open func getDelimiter(): Rune {
+    public func getDelimiter(): Rune {
         return delimiter
     }
 
-    public open func setDelimiter(delimiter: Rune): Unit {
+    public func setDelimiter(delimiter: Rune): Unit {
         this.delimiter = delimiter
     }
 
@@ -390,27 +452,27 @@ public open class LinkReferenceDefinition <: Block & Definition {
         this.title = title
     }
 
-    public open func getLabel(): ?String {
+    public func getLabel(): ?String {
         return label
     }
 
-    public open func setLabel(label: String): Unit {
+    public func setLabel(label: String): Unit {
         this.label = label
     }
 
-    public open func getDestination(): String {
+    public func getDestination(): String {
         return destination
     }
 
-    public open func setDestination(destination: String): Unit {
+    public func setDestination(destination: String): Unit {
         this.destination = destination
     }
 
-    public open func getTitle(): ?String {
+    public func getTitle(): ?String {
         return title
     }
 
-    public open func setTitle(title: String): Unit {
+    public func setTitle(title: String): Unit {
         this.title = title
     }
 

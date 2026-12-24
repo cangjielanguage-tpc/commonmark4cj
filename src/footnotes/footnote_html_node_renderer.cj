@@ -20,26 +20,107 @@ func renderChildren(parent: Node, render: (Node) -> Unit): Unit {
  * breadth-first search over references inside definitions to find all definitions that need to be
  * rendered before rendering them (backrefs require knowing all references up front).
  */
+class NodeKeyMap<V> {
+    private let keys: ArrayList<Node> = ArrayList<Node>()
+    private let values: ArrayList<V> = ArrayList<V>()
+
+    func get(key: Node): ?V {
+        let n = keys.size
+        var i = 0
+        while (i < n) {
+            if (refEq(keys[i], key)) {
+                return Some<V>(values[i])
+            }
+            i++
+        }
+        return None
+    }
+
+    func add(key: Node, value: V): Unit {
+        let n = keys.size
+        var i = 0
+        while (i < n) {
+            if (refEq(keys[i], key)) {
+                values[i] = value
+                return
+            }
+            i++
+        }
+        keys.add(key)
+        values.add(value)
+    }
+}
+
 class FootnoteHtmlNodeRenderer <: NodeRenderer {
     private let html: HtmlWriter
     private let context: HtmlNodeRendererContext
+    private let extendSection: Bool
+    private let extendSup: Bool
+    private let extendA: Bool
+    private let extendLi: Bool
+    private let extendP: Bool
 
     /** All definitions (even potentially unused ones), for looking up references */
     private var definitionMap: HashMap<String, FootnoteDefinition> = HashMap<String, FootnoteDefinition>()
 
     /** Definitions that were referenced, in order in which they should be rendered. */
-    private let referencedDefinitions: HashMap<Node, ReferencedDefinition> = HashMap<Node, ReferencedDefinition>()
+    private let referencedDefinitions: NodeKeyMap<ReferencedDefinition> = NodeKeyMap<ReferencedDefinition>()
     private let referencedOrder: ArrayList<Node> = ArrayList<Node>()
 
     /**
      * Information about references that should be rendered as footnotes. This doesn't contain all
      * references, just the ones from inside definitions.
      */
-    private let references: HashMap<Node, ReferenceEntry> = HashMap<Node, ReferenceEntry>()
+    private let references: NodeKeyMap<ReferenceEntry> = NodeKeyMap<ReferenceEntry>()
 
     public init(context: HtmlNodeRendererContext) {
         this.html = context.getWriter()
         this.context = context
+        this.extendSection = context.mayHaveAttributeProviders("section")
+        this.extendSup = context.mayHaveAttributeProviders("sup")
+        this.extendA = context.mayHaveAttributeProviders("a")
+        this.extendLi = context.mayHaveAttributeProviders("li")
+        this.extendP = context.mayHaveAttributeProviders("p")
+    }
+
+    private func extendSectionAttrs(node: Node, attrs: Attributes): Attributes {
+        return if (extendSection) {
+            context.extendAttributes(node, "section", attrs)
+        } else {
+            attrs
+        }
+    }
+
+    private func extendSupAttrs(node: Node, attrs: Attributes): Attributes {
+        return if (extendSup) {
+            context.extendAttributes(node, "sup", attrs)
+        } else {
+            attrs
+        }
+    }
+
+    private func extendAAttrs(node: Node, attrs: Attributes): Attributes {
+        return if (extendA) {
+            context.extendAttributes(node, "a", attrs)
+        } else {
+            attrs
+        }
+    }
+
+    private func extendLiAttrs(node: Node, attrs: Attributes): Attributes {
+        return if (extendLi) {
+            context.extendAttributes(node, "li", attrs)
+        } else {
+            attrs
+        }
+    }
+
+    private func extendPAttrs(node: Node, attrs: Attributes): Attributes {
+        return if (extendP) {
+            context.extendAttributes(node, "p", attrs)
+        } else {
+            attrs
+        }
     }
 
     public override func getNodeTypes(): HashSet<NodeType> {
@@ -67,8 +148,10 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
         var node = parent.getFirstChild()
         while (let Some(v) <- node) {
             node = v.getNext()
-            if (let definition: FootnoteDefinition <- v) {
-                addDefinition(definition)
+            if (v.getFastKind() == 101) {
+                if (let definition: FootnoteDefinition <- v) {
+                    addDefinition(definition)
+                }
             } else {
                 collectDefinitions(v)
             }
@@ -76,30 +159,42 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
     }
 
     public override func render(node: Node): Unit {
-        if (let reference: FootnoteReference <- node) {
-            // This is called for all references, even ones inside definitions that we render at the
-            // end. Inside definitions, we have registered the reference already.
-            let (found, info) = getReference(reference)
-            let effective: ?ReferenceInfo = if (found) {
-                info
-            } else {
-                tryRegisterReference(reference)
+        if (node.getFastKind() == 102) {
+            if (let reference: FootnoteReference <- node) {
+                renderReferenceNode(reference)
             }
-            if (let Some(ri) <- effective) {
-                renderReference(reference, ri)
-            } else {
-                // A reference without a corresponding definition is rendered as plain text
-                html.text("[^${reference.getLabel()}]")
+        } else if (node.getFastKind() == 103) {
+            if (let inlineFootnote: InlineFootnote <- node) {
+                renderInlineFootnoteNode(inlineFootnote)
             }
-        } else if (let inlineFootnote: InlineFootnote <- node) {
-            let (found, existing) = getReference(inlineFootnote)
-            let info: ReferenceInfo = if (found && existing.isSome()) {
-                existing.getOrThrow()
-            } else {
-                registerReference(inlineFootnote, None)
-            }
-            renderReference(inlineFootnote, info)
         }
+    }
+
+    private func renderReferenceNode(reference: FootnoteReference): Unit {
+        // This is called for all references, even ones inside definitions that we render at the
+        // end. Inside definitions, we have registered the reference already.
+        let (found, info) = getReference(reference)
+        let effective: ?ReferenceInfo = if (found) {
+            info
+        } else {
+            tryRegisterReference(reference)
+        }
+        if (let Some(ri) <- effective) {
+            renderReference(reference, ri)
+        } else {
+            // A reference without a corresponding definition is rendered as plain text
+            html.text("[^${reference.getLabel()}]")
+        }
+    }
+
+    private func renderInlineFootnoteNode(inlineFootnote: InlineFootnote): Unit {
+        let (found, existing) = getReference(inlineFootnote)
+        let info: ReferenceInfo = if (found && existing.isSome()) {
+            existing.getOrThrow()
+        } else {
+            registerReference(inlineFootnote, None)
+        }
+        renderReference(inlineFootnote, info)
     }
 
     public override func afterRoot(_: Node): Unit {
@@ -112,7 +207,7 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
         let attrs = Attributes()
         attrs.put("class", "footnotes")
         attrs.put("data-footnotes", None)
-        html.tag("section", context.extendAttributes(firstDef, "section", attrs))
+        html.tag("section", extendSectionAttrs(firstDef, attrs))
         html.line()
         html.tag("ol")
         html.line()
@@ -136,9 +231,9 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
             renderDefinition(def, referencedDefinitions.get(def).getOrThrow())
         }
 
-        html.tag("/ol")
+        html.raw("</ol>")
         html.line()
-        html.tag("/section")
+        html.raw("</section>")
         html.line()
     }
 
@@ -150,11 +245,16 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
         var node = parent.getFirstChild()
         while (let Some(v) <- node) {
             node = v.getNext()
-            if (let reference: FootnoteReference <- v) {
-                handleReference(reference, queue)
-            } else if (let inlineFootnote: InlineFootnote <- v) {
-                queue.add(inlineFootnote)
-                putReference(inlineFootnote, registerReference(inlineFootnote, None))
+            let kind = v.getFastKind()
+            if (kind == 102) {
+                if (let reference: FootnoteReference <- v) {
+                    handleReference(reference, queue)
+                }
+            } else if (kind == 103) {
+                if (let inlineFootnote: InlineFootnote <- v) {
+                    queue.add(inlineFootnote)
+                    putReference(inlineFootnote, registerReference(inlineFootnote, None))
+                }
             } else {
                 scanChildren(v, queue)
             }
@@ -179,8 +279,8 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
     }
 
     private func getReference(node: Node): (Bool, ?ReferenceInfo) {
-        if (references.contains(node)) {
-            return (true, references.get(node).getOrThrow().info)
+        if (let Some(entry) <- references.get(node)) {
+            return (true, entry.info)
         }
         return (false, None)
     }
@@ -225,23 +325,23 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
     private func renderReference(node: Node, referenceInfo: ReferenceInfo): Unit {
         let supAttributes = Attributes()
         supAttributes.put("class", "footnote-ref")
-        html.tag("sup", context.extendAttributes(node, "sup", supAttributes))
+        html.tag("sup", extendSupAttrs(node, supAttributes))
 
         let href = "#${referenceInfo.definitionId}"
         let attrs = Attributes()
         attrs.put("href", href)
         attrs.put("id", referenceInfo.id)
         attrs.put("data-footnote-ref", None)
-        html.tag("a", context.extendAttributes(node, "a", attrs))
+        html.tag("a", extendAAttrs(node, attrs))
         html.raw("${referenceInfo.definitionNumber}")
-        html.tag("/a")
-        html.tag("/sup")
+        html.raw("</a>")
+        html.raw("</sup>")
     }
 
     private func renderDefinition(definition: Node, referenced: ReferencedDefinition): Unit {
         let attrs = Attributes()
         attrs.put("id", definitionId(referenced.definitionKey))
-        html.tag("li", context.extendAttributes(definition, "li", attrs))
+        html.tag("li", extendLiAttrs(definition, attrs))
         html.line()
 
         let lastChild = definition.getLastChild()
@@ -254,9 +354,13 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
                     // Because we're manually rendering the <p> for the last paragraph, do the same
                     // for all other paragraphs for consistency (Paragraph rendering might be
                     // overwritten by a custom renderer).
-                    html.tag("p", context.extendAttributes(v, "p", Attributes()))
-                    renderChildren(v, {n: Node => context.render(n)})
-                    html.tag("/p")
+                    if (extendP) {
+                        html.tag("p", context.extendAttributes(v, "p", Attributes()))
+                    } else {
+                        html.raw("<p>")
+                    }
+                    renderChildNodes(v)
+                    html.raw("</p>")
                     html.line()
                 } else {
                     context.render(v)
@@ -264,27 +368,43 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
                 node = v.getNext()
             }
 
-            html.tag("p", context.extendAttributes(lastParagraph, "p", Attributes()))
-            renderChildren(lastParagraph, {n: Node => context.render(n)})
+            if (extendP) {
+                html.tag("p", context.extendAttributes(lastParagraph, "p", Attributes()))
+            } else {
+                html.raw("<p>")
+            }
+            renderChildNodes(lastParagraph)
             html.raw(" ")
             renderBackrefs(definition, referenced)
-            html.tag("/p")
+            html.raw("</p>")
             html.line()
         } else if (definition is InlineFootnote) {
-            html.tag("p", context.extendAttributes(definition, "p", Attributes()))
-            renderChildren(definition, {n: Node => context.render(n)})
+            if (extendP) {
+                html.tag("p", context.extendAttributes(definition, "p", Attributes()))
+            } else {
+                html.raw("<p>")
+            }
+            renderChildNodes(definition)
             html.raw(" ")
             renderBackrefs(definition, referenced)
-            html.tag("/p")
+            html.raw("</p>")
             html.line()
         } else {
-            renderChildren(definition, {n: Node => context.render(n)})
+            renderChildNodes(definition)
             html.line()
             renderBackrefs(definition, referenced)
         }
 
-        html.tag("/li")
+        html.raw("</li>")
         html.line()
+    }
+
+    private func renderChildNodes(parent: Node): Unit {
+        var child = parent.getFirstChild()
+        while (let Some(v) <- child) {
+            child = v.getNext()
+            context.render(v)
+        }
     }
 
     private func renderBackrefs(definition: Node, referenced: ReferencedDefinition): Unit {
@@ -304,17 +424,17 @@ class FootnoteHtmlNodeRenderer <: NodeRenderer {
             attrs.put("data-footnote-backref", None)
             attrs.put("data-footnote-backref-idx", idx)
             attrs.put("aria-label", "Back to reference ${idx}")
-            html.tag("a", context.extendAttributes(definition, "a", attrs))
+            html.tag("a", extendAAttrs(definition, attrs))
             if (refNumber > 1) {
                 let supAttributes = Attributes()
                 supAttributes.put("class", "footnote-ref")
-                html.tag("sup", context.extendAttributes(definition, "sup", supAttributes))
+                html.tag("sup", extendSupAttrs(definition, supAttributes))
                 html.raw("${refNumber}")
-                html.tag("/sup")
+                html.raw("</sup>")
             }
             // U+21A9 LEFTWARDS ARROW WITH HOOK
             html.raw("\u{21A9}")
-            html.tag("/a")
+            html.raw("</a>")
             if (i + 1 < refs.size) {
                 html.raw(" ")
             }

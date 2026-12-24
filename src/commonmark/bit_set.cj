@@ -23,16 +23,19 @@ public class BitSet {
      */
     public func get(scanner: Scanner): Bool {
         let b: Byte = scanner.peek()
-        if (get(b)) {
-            return true
-        } else if (rset.isEmpty()) {
-            return false
-        } else if ((b >> 5) != 0b110) {
-            // 只支持Latin范围内
+        if (b < 64) {
+            return (words[0] >> b & 1) == 1
+        } else if (b < 128) {
+            return (words[1] >> (b % 64) & 1) == 1
+        } else if (let Some(rs) <- _rset) {
+            if (!rs.isEmpty() && (b >> 5) == 0b110) {
+                // 只支持Latin范围内
+                let r: Rune = scanner.peekRune()
+                return rs.contains(r)
+            }
             return false
         } else {
-            let r: Rune = scanner.peekRune()
-            return rset.contains(r)
+            return false
         }
     }
     /*

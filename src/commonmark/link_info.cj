@@ -120,7 +120,7 @@ public class LinkInfoImpl <: LinkInfo {
         if (let Some(text) <- _text) {
             return text
         }
-        let text: String = scanner.getSource(_textStart, _textEnd).getContent()
+        let text: String = scanner.getSourceContent(_textStart, _textEnd)
         _text = text
         return text
     }

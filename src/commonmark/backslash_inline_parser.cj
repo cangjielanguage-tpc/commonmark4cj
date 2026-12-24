@@ -7,19 +7,29 @@ package commonmark4cj.commonmark
 public class BackslashInlineParser <: InlineContentParser {
     // @Override
     public func tryParse(inlineParserState: InlineParserState): ParsedInline {
-        let scanner: Scanner = inlineParserState.getScanner()
+        if (let Some(v) <- tryParseFastImpl(inlineParserState.getScanner())) {
+            return v
+        }
+        return ParsedInline.none()
+    }
+
+    func tryParseFast(ip: InlineParserImpl): ?ParsedInlineImpl {
+        return tryParseFastImpl(ip.getScanner())
+    }
+
+    private func tryParseFastImpl(scanner: Scanner): ?ParsedInlineImpl {
         // Backslash
         scanner.next()
 
         let next = scanner.peek()
         if (next == b'\n') {
             scanner.next()
-            return ParsedInline.of(HardLineBreak(), scanner.position())
+            return Some(ParsedInlineImpl(HardLineBreak(), scanner.position()))
         } else if (next != b'\0' && isEscapable(next)) {
             scanner.next()
-            return ParsedInline.of(Text(Rune(next).toString()), scanner.position())
+            return Some(ParsedInlineImpl(Text(Rune(next).toString()), scanner.position()))
         } else {
-            return ParsedInline.of(Text("\\"), scanner.position())
+            return Some(ParsedInlineImpl(Text("\\"), scanner.position()))
         }
     }
 }

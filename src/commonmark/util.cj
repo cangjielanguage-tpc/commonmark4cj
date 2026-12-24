@@ -26,33 +26,85 @@ public class Escaping {
     public static func escapeHtml(input: String): String {
         // Avoid building a new string in the majority of cases (nothing to escape)
         let arr: Array<Byte> = unsafe { input.rawData() }
-        var sb: ?ArrayList<Byte> = None
+        let n = arr.size
+        var extra: Int64 = 0
         var i: Int64 = 0
-        while (i < arr.size) {
-            let replacement: Array<Byte> = match (arr[i]) {
-                case '&' => amp
-                case '<' => lt
-                case '>' => gt
-                case '\"' => quot
-                case byte =>
-                    if (let Some(s) <- sb) {
-                        s.add(byte)
-                    }
-                    i++
-                    continue
+        while (i < n) {
+            let b = arr[i]
+            if (b == b'&') {
+                extra += 4
+            } else if (b == b'<') {
+                extra += 3
+            } else if (b == b'>') {
+                extra += 3
+            } else if (b == b'"') {
+                extra += 5
             }
-            if (sb.isNone()) {
-                sb = ArrayList<Byte>(arr.size + 16)
-                sb?.add(all: arr[..i])
-            }
-            sb?.add(all: replacement)
             i++
         }
-        if (let Some(s) <- sb) {
-            return unsafe { String.fromUtf8Unchecked(s.getRawArray()[..s.size]) }
-        } else {
+        if (extra == 0) {
             return input
         }
+        let out = Array<Byte>(n + extra, repeat: 0)
+        var src: Int64 = 0
+        var dst: Int64 = 0
+        i = 0
+        while (i < n) {
+            let b = arr[i]
+            if (b == b'&') {
+                if (i > src) {
+                    arr.copyTo(out, src, dst, i - src)
+                    dst += i - src
+                }
+                out[dst] = b'&'
+                out[dst + 1] = b'a'
+                out[dst + 2] = b'm'
+                out[dst + 3] = b'p'
+                out[dst + 4] = b';'
+                dst += 5
+                src = i + 1
+            } else if (b == b'<') {
+                if (i > src) {
+                    arr.copyTo(out, src, dst, i - src)
+                    dst += i - src
+                }
+                out[dst] = b'&'
+                out[dst + 1] = b'l'
+                out[dst + 2] = b't'
+                out[dst + 3] = b';'
+                dst += 4
+                src = i + 1
+            } else if (b == b'>') {
+                if (i > src) {
+                    arr.copyTo(out, src, dst, i - src)
+                    dst += i - src
+                }
+                out[dst] = b'&'
+                out[dst + 1] = b'g'
+                out[dst + 2] = b't'
+                out[dst + 3] = b';'
+                dst += 4
+                src = i + 1
+            } else if (b == b'"') {
+                if (i > src) {
+                    arr.copyTo(out, src, dst, i - src)
+                    dst += i - src
+                }
+                out[dst] = b'&'
+                out[dst + 1] = b'q'
+                out[dst + 2] = b'u'
+                out[dst + 3] = b'o'
+                out[dst + 4] = b't'
+                out[dst + 5] = b';'
+                dst += 6
+                src = i + 1
+            }
+            i++
+        }
+        if (src < n) {
+            arr.copyTo(out, src, dst, n - src)
+        }
+        return unsafe { String.withRawData(out) }
     }
 
     /**
@@ -92,14 +144,67 @@ public class Escaping {
         // 对齐 commonmark-java：先按 Java String.trim() 剥除首尾所有 <= U+0020 的字符，
         // 再 toLowerCase(Locale.ROOT) 再 toUpperCase(Locale.ROOT)，以便将 U+1E9E（ẞ）折叠为 "SS"；
         // 随后把 [ \t\r\n]+ 折叠为单个空格。
+        let bytes = unsafe { input.rawData() }
+        let n = bytes.size
         var start = 0
-        var end = input.size
-        while (start < end && input[start] <= b' ') {
+        var end = n
+        while (start < end && bytes[start] <= b' ') {
             start++
         }
-        while (end > start && input[end - 1] <= b' ') {
+        while (end > start && bytes[end - 1] <= b' ') {
             end--
         }
+        // ASCII 快速路径：toLower().toUpper() 对 ASCII 等价于把 a-z 大写，且避免 Unicode 转换与数组分配
+        var allAscii = true
+        for (i in start..end) {
+            if (bytes[i] >= 0x80) {
+                allAscii = false
+                break
+            }
+        }
+        if (!allAscii) {
+            return normalizeLabelContentUnicode(input, start, end)
+        }
+        var needChange = start != 0 || end != n
+        for (i in start..end) {
+            let b = bytes[i]
+            if ((b >= b'a' && b <= b'z') || b == b' ' || b == b'\t' || b == b'\r' || b == b'\n') {
+                needChange = true
+                break
+            }
+        }
+        if (!needChange) {
+            return input
+        }
+        let out = Array<Byte>(end - start, repeat: 0)
+        var o = 0
+        var inWs = false
+        for (i in start..end) {
+            var b = bytes[i]
+            if (b == b' ' || b == b'\t' || b == b'\r' || b == b'\n') {
+                if (!inWs) {
+                    out[o] = b' '
+                    o++
+                    inWs = true
+                }
+            } else {
+                if (b >= b'a' && b <= b'z') {
+                    b = UInt8(UInt32(b) - 32)
+                }
+                out[o] = b
+                o++
+                inWs = false
+            }
+        }
+        if (o == out.size) {
+            return unsafe { String.withRawData(out) }
+        }
+        let trimmed = Array<Byte>(o, repeat: 0)
+        out.copyTo(trimmed, 0, 0, o)
+        return unsafe { String.withRawData(trimmed) }
+    }
+
+    private static func normalizeLabelContentUnicode(input: String, start: Int, end: Int): String {
         let caseFolded: String = input[start..end].toLower().toUpper()
         let sb = StringBuilder()
         var inWhitespace = false
@@ -199,7 +304,8 @@ public class Html5Entities {
                 }
                 // Invalid code points (including the surrogate range, which is not a valid set of
                 // Unicode code points) are replaced by U+FFFD (0.33).
-                if (codePoint <= 0 || codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
+                if (codePoint <= 0 || codePoint > 0x10FFFF ||
+                    (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
                     return "\u{FFFD}"
                 }
 

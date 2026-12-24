@@ -6,20 +6,19 @@ package commonmark4cj.headinganchor
  * Use [builder] to create an instance.
  */
 public class IdGenerator {
-    private let allowedCharacters: Regex
+    // Mirrors Java's `[\w\-_]+` with Pattern.UNICODE_CHARACTER_CLASS: alphabetic characters
+    // (including letter numbers and other alphabetic characters), marks, decimal digits,
+    // connector punctuation and join controls.
+    private static let allowedCharacters: Regex = Regex(
+        "[\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}\\x{200C}\\x{200D}\\-_]+",
+        [RegexFlag.Unicode]
+    )
     private let identityMap: HashMap<String, Int64>
     private let prefix: String
     private let suffix: String
     private let defaultIdentifier: String
 
     init(builder: IdGeneratorBuilder) {
-        // Mirrors Java's `[\w\-_]+` with Pattern.UNICODE_CHARACTER_CLASS: alphabetic characters
-        // (including letter numbers and other alphabetic characters), marks, decimal digits,
-        // connector punctuation and join controls.
-        this.allowedCharacters = Regex(
-            "[\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}\\x{200C}\\x{200D}\\-_]+",
-            [RegexFlag.Unicode]
-        )
         this.defaultIdentifier = builder.strDefaultId
         this.prefix = builder.strPrefix
         this.suffix = builder.strSuffix
@@ -54,13 +53,12 @@ public class IdGenerator {
             normalizedIdentity = defaultIdentifier
         }
 
-        if (!identityMap.contains(normalizedIdentity)) {
-            identityMap[normalizedIdentity] = 1
-            return prefix + normalizedIdentity + suffix
-        } else {
-            let currentCount: Int64 = identityMap.get(normalizedIdentity) ?? 0
+        if (let Some(currentCount) <- identityMap.get(normalizedIdentity)) {
             identityMap[normalizedIdentity] = currentCount + 1
             return prefix + normalizedIdentity + "-" + currentCount.toString() + suffix
+        } else {
+            identityMap[normalizedIdentity] = 1
+            return prefix + normalizedIdentity + suffix
         }
     }
 
@@ -70,6 +68,45 @@ public class IdGenerator {
      * @param text text to normalize to an ID
      */
     private func normalizeText(text: String): String {
+        let arr: Array<Byte> = unsafe { text.rawData() }
+        let n = arr.size
+        var allAscii = true
+        var i = 0
+        while (i < n) {
+            if (arr[i] >= 0x80) {
+                allAscii = false
+                break
+            }
+            i++
+        }
+        if (allAscii) {
+            let out = Array<Byte>(n, repeat: 0)
+            var dst = 0
+            var changed = false
+            i = 0
+            while (i < n) {
+                let b = arr[i]
+                var c = b
+                if (c >= b'A' && c <= b'Z') {
+                    c = b + 32
+                    changed = true
+                } else if (c == b' ') {
+                    c = b'-'
+                    changed = true
+                }
+                if ((c >= b'a' && c <= b'z') || (c >= b'0' && c <= b'9') || c == b'-' || c == b'_') {
+                    out[dst] = c
+                    dst++
+                } else {
+                    changed = true
+                }
+                i++
+            }
+            if (!changed && dst == n) {
+                return text
+            }
+            return unsafe { String.withRawData(out[0..dst]) }
+        }
         let firstPassNormalising: String = text.toLower().replace(" ", "-")
 
         let sb = StringBuilder()

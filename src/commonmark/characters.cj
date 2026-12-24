@@ -39,6 +39,12 @@ public class Characters {
     }
 
     public static func isLetter(s: String, index: Int): Bool {
+        if (index < s.size) {
+            let b = s[index]
+            if (b < 128) {
+                return (b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z')
+            }
+        }
         let codePoint = Rune.fromUtf8(unsafe { s.rawData() }, index)
         return codePoint[0].isLetter()
     }

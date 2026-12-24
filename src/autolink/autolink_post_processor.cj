@@ -14,13 +14,33 @@ class AutolinkPostProcessor <: PostProcessor {
     }
 
     public func process(node: Node): Node {
-        let visitor = AutolinkVisitor(this)
-        node.accept(visitor)
+        processChildren(node)
         return node
+    }
+
+    private func processChildren(parent: Node): Unit {
+        var child = parent.getFirstChild()
+        while (let Some(v) <- child) {
+            child = v.getNext()
+            let kind = v.getFastKind()
+            if (kind == 2) {
+                // Text inside links is never autolinked.
+                continue
+            } else if (kind == 1) {
+                if (let text: Text <- v) {
+                    linkify(text)
+                }
+            } else if (v.getFirstChild().isSome()) {
+                processChildren(v)
+            }
+        }
     }
 
     func linkify(originalTextNode: Text): Unit {
         let literal = originalTextNode.getLiteral()
+        if (!linkExtractor.mightContainLink(literal)) {
+            return
+        }
 
         var lastNode: Node = originalTextNode
         let sourceSpans = originalTextNode.getSourceSpans()
@@ -83,26 +103,5 @@ class AutolinkPostProcessor <: PostProcessor {
     private func insertNode(node: Node, insertAfterNode: Node): Node {
         insertAfterNode.insertAfter(node)
         return node
-    }
-}
-
-private class AutolinkVisitor <: AbstractVisitor {
-    private let postProcessor: AutolinkPostProcessor
-    private var inLink: Int = 0
-
-    init(postProcessor: AutolinkPostProcessor) {
-        this.postProcessor = postProcessor
-    }
-
-    public override func visit(link: Link): Unit {
-        inLink++
-        visitChildren(link)
-        inLink--
-    }
-
-    public override func visit(text: Text): Unit {
-        if (inLink == 0) {
-            postProcessor.linkify(text)
-        }
     }
 }

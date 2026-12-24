@@ -21,6 +21,7 @@ public class FootnoteDefinition <: CustomBlock {
 
     public init(label: String) {
         this.label = label
+        this.fastKind = 101
     }
 
     public func getLabel(): String {
@@ -43,6 +44,7 @@ public class FootnoteReference <: CustomNode {
 
     public init(label: String) {
         this.label = label
+        this.fastKind = 102
     }
 
     public func getLabel(): String {
@@ -58,6 +60,10 @@ public class FootnoteReference <: CustomNode {
  * An inline footnote, e.g. `^[this is an inline footnote]`.
  */
 public class InlineFootnote <: CustomNode {
+    public init() {
+        this.fastKind = 103
+    }
+
     public override func getNodeType(): NodeType {
         return InlineFootnoteType
     }

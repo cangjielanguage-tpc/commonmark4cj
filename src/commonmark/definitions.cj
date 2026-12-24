@@ -19,22 +19,26 @@ public interface Definition {
  * 限制: 所有的定义节点必须实现Definition接口
  */
 public class Definitions {
-    private let defs: HashMap<String, Definition> = HashMap()
+    private let defs: HashMap<String, HashMap<String, Definition>> = HashMap()
 
     @Frozen
     public func addDefinition(ref: Definition): Unit {
-        let k = key(ref.getNodeType(), ref.getLabel().getOrThrow())
-        defs.addIfAbsent(k, ref)
+        let typ = ref.getNodeType()
+        let label = Escaping.normalizeLabelContent(ref.getLabel().getOrThrow())
+        if (let Some(map) <- defs.get(typ)) {
+            map.addIfAbsent(label, ref)
+        } else {
+            let map = HashMap<String, Definition>()
+            map.addIfAbsent(label, ref)
+            defs.add(typ, map)
+        }
     }
 
     @Frozen
     public func getDefinition(typ: String, label: String): ?Definition {
-        return defs.get(key(typ, label))
-    }
-
-    // 所有定义类型（链接引用、脚注等）的标签都按 CommonMark 规则做大小写与空白规范化，
-    // 与上游 DefinitionMap 的 putIfAbsent/get 行为一致。
-    private func key(typ: String, label: String): String {
-        return typ + Escaping.normalizeLabelContent(label)
+        if (let Some(map) <- defs.get(typ)) {
+            return map.get(Escaping.normalizeLabelContent(label))
+        }
+        return None
     }
 }
