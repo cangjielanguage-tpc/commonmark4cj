@@ -1703,7 +1703,7 @@ class ListBlockParser <: AbstractBlockParser {
 
         if (inParagraph) {
             // If the list item is ordered, the start number must be 1 to interrupt a paragraph.
-            if (let ol: OrderedList <- listBlock && ol.getStartNumber() != 1) {
+            if (let ol: OrderedList <- listBlock && ol.getMarkerStartNumber() != Some(1)) {
                 return None
             }
             // Empty list item can not interrupt a paragraph.
@@ -1725,8 +1725,8 @@ class ListBlockParser <: AbstractBlockParser {
         // spec: A bullet list marker is a -, +, or * character.
         if (c == b'-' || c == b'+' || c == b'*') {
             if (isSpaceTabOrEnd(line, index + 1)) {
-                var bulletList: BulletList = BulletList(Rune(c))
-                // bulletList.setBulletMarker(c)
+                var bulletList: BulletList = BulletList()
+                bulletList.setMarker(Some("${Rune(c)}"))
                 return ListMarkerData(bulletList, index + 1)
             } else {
                 return None
@@ -1752,7 +1752,9 @@ class ListBlockParser <: AbstractBlockParser {
                 case '.' | ')' =>
                     if (digits >= 1 && isSpaceTabOrEnd(line, i + 1)) {
                         var number: String = line[index..i]
-                        var orderedList: OrderedList = OrderedList(Int64.parse(number), Rune(c))
+                        var orderedList: OrderedList = OrderedList()
+                        orderedList.setMarkerStartNumber(Some(Int64.parse(number)))
+                        orderedList.setMarkerDelimiter(Some("${Rune(c)}"))
                         return ListMarkerData(orderedList, i + 1)
                     } else {
                         return None
@@ -1781,19 +1783,11 @@ class ListBlockParser <: AbstractBlockParser {
      */
     public static func listsMatch(a: ListBlock, b: ListBlock): Bool {
         if (let ab: BulletList <- a && let bb: BulletList <- b) {
-            return equals(ab.getBulletMarker(), bb.getBulletMarker())
+            return ab.getMarker() == bb.getMarker()
         } else if (let ao: OrderedList <- a && let bo: OrderedList <- b) {
-            return equals(ao.getDelimiter(), bo.getDelimiter())
+            return ao.getMarkerDelimiter() == bo.getMarkerDelimiter()
         }
         return false
-    }
-
-    private static func equals(a: Option<Rune>, b: Option<Rune>): Bool {
-        if (a == None) {
-            return b == None
-        } else {
-            return a == b
-        }
     }
 }
 

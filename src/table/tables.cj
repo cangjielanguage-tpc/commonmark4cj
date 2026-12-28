@@ -176,15 +176,30 @@ public class TableRow <: CustomNode {
 }
 
 public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
-    private init() {
+    /**
+     * The default limit for the maximum number of cells, see {@link TablesExtensionBuilder#maxCells(?Int64)}.
+     */
+    public static let DEFAULT_MAX_CELLS: Int64 = 1_000_000
+
+    private let maxCells: ?Int64
+
+    init(maxCells: ?Int64) {
+        this.maxCells = maxCells
     }
 
     public static func create(): Extension {
-        return TablesExtension()
+        return builder().build()
+    }
+
+    /**
+     * @return a builder to configure the behavior of the extension.
+     */
+    public static func builder(): TablesExtensionBuilder {
+        return TablesExtensionBuilder()
     }
 
     public func ext(parserBuilder: ParserBuilder): Unit {
-        parserBuilder.customBlockParserFactory(TableBlockFactory())
+        parserBuilder.customBlockParserFactory(TableBlockFactory(maxCells))
     }
 
     public func ext(rendererBuilder: HtmlRendererBuilder): Unit {
@@ -201,6 +216,32 @@ public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextCo
 
     public func ext(rendererBuilder: MarkdownRendererBuilder): Unit {
         rendererBuilder.nodeRendererFactory(TableMarkdownNodeRendererFactory())
+    }
+}
+
+public class TablesExtensionBuilder {
+    private var maxCellsValue: ?Int64 = Some(TablesExtension.DEFAULT_MAX_CELLS)
+
+    /**
+     * Set the maximum number of cells that are parsed for a single table; if more cells are
+     * present in the source, parsing will throw an exception. This is to guard against
+     * malicious input.
+     *
+     * <p>The default is {@link TablesExtension#DEFAULT_MAX_CELLS}; use None for no limit.
+     *
+     * @param maxCells the maximum number of cells, or None for no limit
+     * @return `this`
+     */
+    public func maxCells(maxCells: ?Int64): TablesExtensionBuilder {
+        this.maxCellsValue = maxCells
+        return this
+    }
+
+    /**
+     * @return a configured extension
+     */
+    public func build(): Extension {
+        return TablesExtension(this.maxCellsValue)
     }
 }
 

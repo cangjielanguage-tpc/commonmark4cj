@@ -13,29 +13,29 @@ public abstract class ListHolder {
 }
 
 class BulletListHolder <: ListHolder {
-    private let marker: Rune
+    private let marker: String
 
     public init(parent: ?ListHolder, list: BulletList) {
         super(parent)
-        marker = list.getBulletMarker()
+        marker = list.getMarker() ?? "-"
     }
 
-    public func getMarker(): Rune {
+    public func getMarker(): String {
         return marker
     }
 }
 
 class OrderedListHolder <: ListHolder {
-    private let delimiter: Rune
+    private let delimiter: String
     private var counter: Int
 
     public init(parent: ?ListHolder, list: OrderedList) {
         super(parent)
-        delimiter = list.getDelimiter()
-        counter = list.getStartNumber()
+        delimiter = list.getMarkerDelimiter() ?? "."
+        counter = list.getMarkerStartNumber() ?? 1
     }
 
-    public func getDelimiter(): Rune {
+    public func getDelimiter(): String {
         return delimiter
     }
 

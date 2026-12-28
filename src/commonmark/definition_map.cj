@@ -56,4 +56,20 @@ public class DefinitionMap {
         let normalizedLabel = Escaping.normalizeLabelContent(label)
         return definitions.get(normalizedLabel)
     }
+
+    public func keySet(): HashSet<String> {
+        let keys = HashSet<String>()
+        for ((k, _) in definitions) {
+            keys.add(k)
+        }
+        return keys
+    }
+
+    public func values(): ArrayList<LinkReferenceDefinition> {
+        let result = ArrayList<LinkReferenceDefinition>()
+        for ((_, v) in definitions) {
+            result.add(v)
+        }
+        return result
+    }
 }

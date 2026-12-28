@@ -34,7 +34,7 @@ public class Strikethrough <: CustomNode & Delimited {
 class StrikethroughDelimiterProcessor <: DelimiterProcessor {
     let requireTwoTildes: Bool
     public init() {
-        this(true)
+        this(false)
     }
     public init(requireTwoTildes: Bool) {
         this.requireTwoTildes = requireTwoTildes
@@ -97,14 +97,28 @@ class StrikethroughDelimiterProcessor <: DelimiterProcessor {
 }
 
 public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
-    private init() {}
+    private let requireTwoTildes: Bool
 
+    init(requireTwoTildes: Bool) {
+        this.requireTwoTildes = requireTwoTildes
+    }
+
+    /**
+     * @return the extension with default options
+     */
     public static func create(): Extension {
-        return StrikethroughExtension()
+        return builder().build()
+    }
+
+    /**
+     * @return a builder to configure the behavior of the extension
+     */
+    public static func builder(): StrikethroughExtensionBuilder {
+        return StrikethroughExtensionBuilder()
     }
 
     public override func ext(parserBuilder: ParserBuilder): Unit {
-        parserBuilder.customDelimiterProcessor(StrikethroughDelimiterProcessor())
+        parserBuilder.customDelimiterProcessor(StrikethroughDelimiterProcessor(requireTwoTildes))
     }
 
     public override func ext(rendererBuilder: HtmlRendererBuilder): Unit {
@@ -121,5 +135,27 @@ public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension &
 
     public override func ext(rendererBuilder: MarkdownRendererBuilder): Unit {
         rendererBuilder.nodeRendererFactory(StrikethroughMarkdownNodeRendererFactory())
+    }
+}
+
+public class StrikethroughExtensionBuilder {
+    private var requireTwoTildesValue: Bool = false
+
+    /**
+     * @param requireTwoTildes Whether two tilde characters (`~~`) are required for
+     *     strikethrough or whether one is also enough. Default is `false`; both a single
+     *     tilde and two tildes can be used for strikethrough.
+     * @return `this`
+     */
+    public func requireTwoTildes(requireTwoTildes: Bool): StrikethroughExtensionBuilder {
+        this.requireTwoTildesValue = requireTwoTildes
+        return this
+    }
+
+    /**
+     * @return a configured extension
+     */
+    public func build(): Extension {
+        return StrikethroughExtension(this.requireTwoTildesValue)
     }
 }

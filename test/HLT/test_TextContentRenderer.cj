@@ -20,7 +20,7 @@ public class TextContentRendererTest {
 
     @TestCase
     func TextContentRenderer06(): Unit {
-        assertRendering("~foo~", "<p>~foo~</p>\n")
+        assertRendering("~foo~", "<p><del>foo</del></p>\n")
     }
 
     @TestCase

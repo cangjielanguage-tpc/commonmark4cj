@@ -19,8 +19,8 @@ public class StrikethroughTest {
         build()
 
     @TestCase
-    public func oneTildeIsNotEnough(): Unit {
-        assertRendering("~foo~", "<p>~foo~</p>\n")
+    public func oneTildeIsEnough(): Unit {
+        assertRendering("~foo~", "<p><del>foo</del></p>\n")
     }
 
     @TestCase

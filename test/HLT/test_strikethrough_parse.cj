@@ -17,7 +17,7 @@ public class TestStrikethroughParser {
     @TestCase
     func test_strikethrough_parser(): Unit {
         let text = htmlRender("~foo~")
-        @Assert("<p>~foo~</p>\n", text)
+        @Assert("<p><del>foo</del></p>\n", text)
     }
 
     @TestCase

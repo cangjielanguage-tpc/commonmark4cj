@@ -12,7 +12,7 @@ import std.core.*
 
 main() {
     let tester = StrikethroughTest()
-    tester.oneTildeIsNotEnough()
+    tester.oneTildeIsEnough()
     tester.twoTildesYay()
     tester.fourTildesNope()
     tester.unmatched()
@@ -35,8 +35,8 @@ public class StrikethroughTest {
             .extensions(EXTENSIONS).build()
 
     @TestCase
-    public func oneTildeIsNotEnough(): Unit {
-        assertRendering("~foo~", "<p>~foo~</p>\n")
+    public func oneTildeIsEnough(): Unit {
+        assertRendering("~foo~", "<p><del>foo</del></p>\n")
     }
 
     @TestCase
