@@ -5,7 +5,7 @@
 // RESOURCES: leetCode3.txt
 // RESOURCES: leetCode3_java.txt
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --debug-macro
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -16,15 +16,6 @@ import std.collection.*
 import std.unicode.*
 import std.fs.*
 import std.reflect.{TypeInfo}
-
-main() {
-    let tester = LeetCodeTest()
-    tester.leet_Test1()
-    tester.leet_Test2()
-    tester.leet_Test3()
-    tester.tv()
-    return 0
-}
 
 @Test
 public class LeetCodeTest {
@@ -37,8 +28,6 @@ public class LeetCodeTest {
         let renderer: HtmlRenderer = HtmlRenderer.builder().escapeHtml(true).build()
         let content: String = renderer.render(document).replace("\r\n", "\n")
         let spec_java: String = String.fromUtf8(File.readFrom("leetCode1_java.txt")).replace("\r\n", "\n")
-        println(content.toArray())
-        println(spec_java.toArray())
         @PowerAssert(content, spec_java)
     }
 

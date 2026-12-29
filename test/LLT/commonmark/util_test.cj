@@ -1,4 +1,4 @@
-// EXEC: cjc %import-path %L %l %f --debug-macro
+// EXEC: cjc %import-path %L %l %f --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -8,14 +8,6 @@ import std.io.*
 import std.collection.*
 import std.regex.{Regex, Matcher, MatchData, RegexOption, Position}
 
-main(): Int64 {
-    let tester = Tester()
-    tester.escaping_test()
-    tester.test()
-    tester.cangjie_readln_test()
-    tester.testState()
-    0
-}
 @Test
 public class Tester {
     @TestCase
@@ -77,48 +69,19 @@ public class Tester {
         )
 
         let matcher: Matcher = ENTITY_OR_ESCAPED_CHAR.matcher(text)
-        println(matcher.allCount())
+        @PowerAssert(matcher.allCount() == 3)
         while (let Some(mds: MatchData) <- matcher.find()) { // 3
-            let pos = mds.matchPosition() // 80 - 84    92 - 96    107 - 111
-            println(mds.matchString()) //    &amp    &amp    &amp
-            println(pos.start)
-            println(pos.end)
+            @PowerAssert(mds.matchString() == "&amp")
         }
 
-        match (ENTITY_OR_ESCAPED_CHAR.matcher(text).find()) {
-            case Some(r) => println(1) // this
-            case None => return println(2)
-        }
+        @PowerAssert(ENTITY_OR_ESCAPED_CHAR.matcher(text).find().isSome())
 
-        let s: HashMap<String, String> = Html5Entities.readEntities()
-        match (s.get("QUOT")) { // java [34] cj [34]
-            case Some(stringS) => println("QUOT: ${stringS.toArray()}")
-            case _ => println("wrong")
-        }
-
-        let s2: HashMap<String, String> = Html5Entities.readEntities()
-        match (s2.get("rlm")) { // java [-30, -128, -113] cj [226, 128, 143]
-            case Some(stringS) => println("rlm: ${stringS.toArray()}")
-            case _ => println("wrong")
-        }
-
-        let s3: HashMap<String, String> = Html5Entities.readEntities()
-        match (s3.get("lrm")) { // java [-30, -128, -114] cj [226, 128, 142]
-            case Some(stringS) => println("lrm: ${stringS.toArray()}")
-            case _ => println("wrong")
-        }
-
-        let s4: HashMap<String, String> = Html5Entities.readEntities()
-        match (s4.get("blank")) { // java [-30, -112, -93] cj [226, 144, 163]
-            case Some(stringS) => println("blank: ${stringS.toArray()}")
-            case _ => println("wrong")
-        }
-
-        let s5: HashMap<String, String> = Html5Entities.readEntities()
-        match (s5.get("quaternions")) { // java [-30, -124, -115] cj [226, 132, 141]
-            case Some(stringS) => println("quaternions: ${stringS.toArray()}")
-            case _ => println("wrong")
-        }
+        let entities: HashMap<String, String> = Html5Entities.readEntities()
+        @PowerAssert(entities.get("QUOT") == Some("\""))
+        @PowerAssert(entities.get("rlm") == Some("\u{200F}"))
+        @PowerAssert(entities.get("lrm") == Some("\u{200E}"))
+        @PowerAssert(entities.get("blank") == Some("\u{2423}"))
+        @PowerAssert(entities.get("quaternions") == Some("\u{210D}"))
     }
 }
 

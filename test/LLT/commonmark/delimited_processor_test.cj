@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -8,14 +8,6 @@ import std.unittest.testmacro.*
 import std.collection.*
 import std.unicode.*
 import std.reflect.{TypeInfo}
-
-main() {
-    let tester = DelimiterProcessorTest()
-    tester.delimiterProcessorWithInvalidDelimiterUse()
-    tester.asymmetricDelimiter()
-    tester.multipleDelimitersWithDifferentLengths()
-    return 0
-}
 
 @Test
 public class DelimiterProcessorTest {

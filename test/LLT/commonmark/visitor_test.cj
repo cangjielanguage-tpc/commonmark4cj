@@ -1,33 +1,11 @@
 // DEPENDENCE: ../z_test.cj 
-// EXEC: cjc %import-path %L %l %f z_test.cj
+// EXEC: cjc %import-path %L %l %f z_test.cj --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
 import std.unittest.*
 import std.unittest.testmacro.*
 
-main(): Int64 {
-    let tester = VisitorTest()
-    tester.visitorDocument()
-    tester.visitorBlockQuote()
-    tester.visitorBulletListQuote()
-    tester.visitorCodeQuote()
-    tester.visitorFencedCodeBlockQuote()
-    tester.visitorHtmlBlockQuote()
-    tester.visitorIndentedCodeBlockQuote()
-    tester.visitorOrderedListQuote()
-    tester.visitorListItemQuote()
-    tester.visitorThematicBreakQuote()
-    tester.visitorHeadingQuote()
-    tester.visitorEmphasisQuote()
-    tester.visitorHardLineBreakQuote()
-    tester.visitorHtmlInlineQuote()
-    tester.visitorImageQuote()
-    tester.visitorLink()
-    tester.visitorSoftLineBreak()
-    tester.visitorStrongEmphasis()
-    return 0
-}
 class visitorImpl <: AbstractVisitor {
     public func visit(code: Code): Unit {
         code.insertAfter(Text("new text"))

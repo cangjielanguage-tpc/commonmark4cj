@@ -7,33 +7,22 @@ import std.collection.*
 import std.fs.*
 
 func assertEquals<T>(msg: String, expected: T, actual: T): Unit where T <: Equatable<T> {
-    if (expected != actual) {
-        throw Exception(msg)
-    }
+    @PowerAssert(expected == actual)
 }
 func assertEquals<T>(expected: T, actual: T): Unit where T <: Equatable<T> {
-    if(expected != actual){
-        eprintln("expected ${anyToString(expected).replace("\n","_")} but was ${anyToString(actual).replace("\n","_")}")
-    }
     @PowerAssert(expected == actual)
 }
 func assertNotEquals<T>(expected: T, actual: T): Unit where T <: Equatable<T> {
     @PowerAssert(expected != actual)
 }
 func assertTrue(actual: Bool): Unit {
-    if (!actual) {
-        throw Exception("expected true but was false")
-    }
+    @PowerAssert(actual)
 }
 func assertFalse(actual: Bool): Unit {
-    if (actual) {
-        throw Exception("expected false but was true")
-    }
+    @PowerAssert(!actual)
 }
 func assertNull<T>(any: ?T): Unit {
-    if (any.isSome()) {
-        throw Exception("expected null, but was:Some()")
-    }
+    @PowerAssert(any.isNone())
 }
 extend<T> Option<T> {
     operator func ()(): T {

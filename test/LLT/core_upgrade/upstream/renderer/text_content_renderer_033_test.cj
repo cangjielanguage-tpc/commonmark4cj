@@ -289,6 +289,39 @@ public class TextContentRenderer033Test {
         writer.write("b")
         @Expect("a\n> \n> b", sb.toString())
     }
+
+    @TestCase
+    public func testOverrideNodeRendering(): Unit {
+        let nodeRendererFactory: TextContentNodeRendererFactory = {
+            context: TextContentNodeRendererContext => QuoteLinkNodeRenderer(context)
+        }
+        let renderer = TextContentRenderer.builder().nodeRendererFactory(nodeRendererFactory).build()
+        let source = "Hi [Example](https://example.com)"
+        @Expect("Hi \"Example\"", renderer.render(parser.parse(source)))
+    }
+}
+
+class QuoteLinkNodeRenderer <: NodeRenderer {
+    private let context: TextContentNodeRendererContext
+
+    init(context: TextContentNodeRendererContext) {
+        this.context = context
+    }
+
+    public func getNodeTypes(): HashSet<NodeType> {
+        return HashSet<NodeType>(["Link"])
+    }
+
+    public func render(node: Node): Unit {
+        let writer = context.getWriter()
+        writer.write(r'"')
+        var child = node.getFirstChild()
+        while (let Some(current) <- child) {
+            child = current.getNext()
+            context.render(current)
+        }
+        writer.write(r'"')
+    }
 }
 
 func assertCompact(source: String, expected: String): Unit {

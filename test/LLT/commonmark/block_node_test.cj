@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj
+// EXEC: cjc %import-path %L %l %f z_test.cj --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -8,17 +8,6 @@ import std.unittest.testmacro.*
 import std.io.*
 import std.collection.*
 
-main(): Int64 {
-    let tester = BlockNodeTest()
-    tester.documentTest()
-    tester.documentTest2()
-    tester.indentedCodeBlockTest()
-    tester.fencedCodeBlockTest()
-    tester.headingTest()
-    tester.bulletListTest()
-    tester.orderedListTest()
-    0
-}
 @Test
 public class BlockNodeTest {
     @TestCase

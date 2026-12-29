@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -9,32 +9,6 @@ import std.collection.*
 import std.unicode.*
 import std.fs.*
 import std.reflect.{TypeInfo}
-
-main() {
-    let tester = SpecialInputTest()
-    tester.empty()
-    tester.nullCharacterShouldBeReplaced()
-    tester.nullCharacterEntityShouldBeReplaced()
-    tester.crLfAsLineSeparatorShouldBeParsed()
-    tester.crLfAtEndShouldBeParsed()
-    tester.mixedLineSeparators()
-    tester.surrogatePair()
-    tester.surrogatePairInLinkDestination()
-    tester.indentedCodeBlockWithMixedTabsAndSpaces()
-    tester.tightListInBlockQuote()
-    tester.looseListInBlockQuote()
-    tester.lineWithOnlySpacesAfterListBullet()
-    tester.listWithTwoSpacesForFirstBullet()
-    tester.orderedListMarkerOnly()
-    tester.columnIsInTabOnPreviousLine()
-    tester.linkLabelWithBracket()
-    tester.linkLabelLength()
-    tester.linkDestinationEscaping()
-    tester.linkReferenceBackslash()
-    tester.emphasisMultipleOf3Rule()
-    tester.deeplyIndentedList()
-    return 0
-}
 
 @Test
 public class SpecialInputTest {

@@ -221,18 +221,8 @@ public class AutolinkTest {
 
     @TestCase
     public func emptyLinkTypesRejected(): Unit {
-        try {
-            AutolinkExtension.builder().linkTypes(Array<AutolinkType>())
-            throw Exception("expected IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            ()
-        }
-        try {
-            AutolinkExtension.builder().linkTypes(HashSet<AutolinkType>())
-            throw Exception("expected IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            ()
-        }
+        @AssertThrows[IllegalArgumentException](AutolinkExtension.builder().linkTypes(Array<AutolinkType>()))
+        @AssertThrows[IllegalArgumentException](AutolinkExtension.builder().linkTypes(HashSet<AutolinkType>()))
     }
 
     @TestCase

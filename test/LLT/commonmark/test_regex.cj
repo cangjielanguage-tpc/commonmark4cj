@@ -7,7 +7,7 @@
 // RESOURCES: regex4.txt
 // RESOURCES: regex4_java.txt
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --debug-macro
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -17,15 +17,6 @@ import std.io.*
 import std.collection.*
 import std.fs.*
 import std.regex.{Regex, Matcher, MatchData, RegexOption, Position}
-
-main(): Int64 {
-    let tester = RegexTest()
-    tester.regex_Test1()
-    tester.regex_Test2()
-    tester.regex_Test3()
-    tester.regex_Test4()
-    return 0
-}
 
 @Test
 public class RegexTest {
@@ -51,8 +42,7 @@ public class RegexTest {
 
         let spec_java: String = String.fromUtf8(File.readFrom("regex2_java.txt")).replace("\r\n", "\n")
 
-        /*策略调整cangjie正则无法很好的支持中文标点 依赖中文标点的定界符会失效 依赖英文标点的定界符不受影响*/
-        // @Assert(rendered == spec_java)
+        assertEquals(rendered, spec_java)
     }
 
     @TestCase
@@ -63,8 +53,7 @@ public class RegexTest {
 
         let spec_java: String = String.fromUtf8(File.readFrom("regex3_java.txt")).replace("\r\n", "\n")
 
-        /*策略调整cangjie正则无法很好的支持中文标点 依赖中文标点的定界符会失效 依赖英文标点的定界符不受影响*/
-        // @PowerAssert(rendered == spec_java)
+        assertEquals(rendered, spec_java)
     }
 
     @TestCase
@@ -75,8 +64,7 @@ public class RegexTest {
 
         let spec_java: String = String.fromUtf8(File.readFrom("regex4_java.txt")).replace("\r\n", "\n")
 
-        /*策略调整cangjie正则无法很好的支持中文标点 依赖中文标点的定界符会失效 依赖英文标点的定界符不受影响*/
-        // @PowerAssert(rendered == spec_java)
+        assertEquals(rendered, spec_java)
     }
 }
 

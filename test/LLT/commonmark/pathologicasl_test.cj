@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -9,24 +9,6 @@ import std.collection.*
 import std.unicode.*
 import std.fs.*
 import std.reflect.{TypeInfo}
-
-main() {
-    let tester = PathologicalTest()
-    tester.nestedStrongEmphasis()
-    tester.emphasisClosersWithNoOpeners()
-    tester.emphasisOpenersWithNoClosers()
-    tester.linkClosersWithNoOpeners()
-    tester.linkClosersWithNoOpeners()
-    tester.linkOpenersWithNoClosers()
-    tester.linkOpenersAndEmphasisClosers()
-    tester.mismatchedOpenersAndClosers()
-    tester.nestedBrackets()
-    tester.nestedBlockQuotes()
-    tester.hugeHorizontalRule()
-    tester.backslashInLink()
-    tester.unclosedInlineLinks()
-    return 0
-}
 
 @Test
 public class PathologicalTest {

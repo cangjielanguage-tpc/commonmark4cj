@@ -12,13 +12,14 @@ import std.regex.*
 public func t1(): Unit {
     let str = """
 **智能差旅：**出差太麻烦？用钉钉，申请、预订、报销，一站式搞定。"""
-    var node = Parser.builder().build().parse(str)
-    printNode(node)
+    let node = Parser.builder().build().parse(str)
+    @Expect("<p>**智能差旅：**出差太麻烦？用钉钉，申请、预订、报销，一站式搞定。</p>\n",
+        HtmlRenderer.builder().build().render(node))
 
     let ASCII_PUNCTUATION: String = "!\"#\\$%&'\\(\\)\\*\\+,\\-\\./:;<=>\\?@\\[\\\\\\]\\^_`\\{\\|\\}~"
     let PUNCTUATION: Regex = Regex("^[${ASCII_PUNCTUATION}]")
     let beforeIsPunctuation: Bool = PUNCTUATION.matcher("：").find().isSome()
-    println(beforeIsPunctuation)
+    @PowerAssert(!beforeIsPunctuation)
 }
 
 @Test
@@ -26,9 +27,8 @@ public func t2(): Unit {
     let str = """
 &amp;
 &"""
-    var node = Parser.builder().build().parse(str)
-    printNode(node)
-    println(HtmlRenderer.builder().build().render(node))
+    let node = Parser.builder().build().parse(str)
+    @Expect("<p>&amp;\n&amp;</p>\n", HtmlRenderer.builder().build().render(node))
 }
 
 @Test
@@ -39,9 +39,13 @@ public func t3(): Unit {
 ![](./media/emotion_143.png)[点击查看详情>>](https://ow.dingtalk.com/article/SWA00DRAYduQ6zTxiixxJ9NSbLG4sVSKiSuIoJK)
 ![](./media/emotion_143.png)[更多客户案例>>](https://page.dingtalk.com/wow/z/dingtalk/default/caselist)
 ![](https://alidocs.oss-accelerate.aliyuncs.com/res/jWgZOZ4jRGvrnLX8/img/0161e2e0-175e-4849-adc1-02f919a2b128.jpeg#102)"""
-    var node = Parser.builder().build().parse(str)
-    printNode(node)
-    println(HtmlRenderer.builder().build().render(node))
+    let node = Parser.builder().build().parse(str)
+    let html = HtmlRenderer.builder().build().render(node)
+    @Expect("<p><img src=\"./media/emotion_184.png\" alt=\"\" />方太集团签约专属钉钉，依托钉钉底座能力打造产业链协同平台</p>\n" +
+        "<p><img src=\"./media/emotion_143.png\" alt=\"\" /><a href=\"https://ow.dingtalk.com/article/SWA00DRAYduQ6zTxiixxJ9NSbLG4sVSKiSuIoJK\">点击查看详情&gt;&gt;</a>\n" +
+        "<img src=\"./media/emotion_143.png\" alt=\"\" /><a href=\"https://page.dingtalk.com/wow/z/dingtalk/default/caselist\">更多客户案例&gt;&gt;</a>\n" +
+        "<img src=\"https://alidocs.oss-accelerate.aliyuncs.com/res/jWgZOZ4jRGvrnLX8/img/0161e2e0-175e-4849-adc1-02f919a2b128.jpeg#102\" alt=\"\" /></p>\n",
+        html)
 }
 
 @Test
@@ -75,9 +79,16 @@ public func t5(): Unit {
 ### ![](./media/emotion_111.png)[&#8203;**点击查看往期黑板报，进步全知道～**&#8203;](https://alidocs.dingtalk.com/i/nodes/jkB7yl4ZK3vV6nnOQ7peVPMX2O6oxqw0)
 ---
 ###### [点击查看详情](dingtalk://dingtalkclient/page/note?sharedNoteId=ABmOoeXXAZVZnawZ&amp;colorValue=) • 来自钉钉便签"##
-    var node = Parser.builder().build().parse(str)
-    printNode(node)
-    println(HtmlRenderer.builder().build().render(node))
+    let node = Parser.builder().build().parse(str)
+    let html = HtmlRenderer.builder().build().render(node)
+    let first = node.getFirstChild().getOrThrow()
+    @PowerAssert(first is Heading)
+    @PowerAssert((first as Heading).getOrThrow().getLevel() == 2)
+    @PowerAssert(html.contains("<h2>"))
+    @PowerAssert(html.contains("<hr />"))
+    @PowerAssert(html.contains("https://ow.dingtalk.com/article/SWA00DRAYduQ6zTxiixxJ9NSbLG4sVSKiSuIoJK"))
+    @PowerAssert(html.contains("./media/emotion_184.png"))
+    @PowerAssert(html.contains("dingtalk://dingtalkclient/page/note?sharedNoteId=ABmOoeXXAZVZnawZ&amp;colorValue="))
 }
 
 @Test
@@ -94,10 +105,16 @@ asd
 ![](https://alidocs.oss-accelerate.aliyuncs.com/res/jWgZOZ4jRGvrnLX8/img/0161e2e0-175e-4849-adc1-02f919a2b128.jpeg#102)
 
  */
-    var node = Parser.builder().build().parse(str)
-    printNode(node)
-    println(HtmlRenderer.builder().build().render(node))
-    println(str)
+    let node = Parser.builder().build().parse(str)
+    let html = HtmlRenderer.builder().build().render(node)
+    @Expect("<hr />\n<h3>qwe</h3>\n<p>asd</p>\n<hr />\n", html)
+    let first = node.getFirstChild().getOrThrow()
+    @PowerAssert(first is ThematicBreak)
+    let second = first.getNext().getOrThrow()
+    @PowerAssert(second is Heading)
+    let heading = (second as Heading).getOrThrow()
+    @PowerAssert(heading.getLevel() == 3)
+    @PowerAssert((heading.getFirstChild().getOrThrow() as Text).getOrThrow().getLiteral() == "qwe")
 }
 
 
@@ -126,7 +143,22 @@ fsdfsdfg
 | --- | --- |
 | Data | Data |
 | Data | Data |"""
-    var node = Parser.builder().extensions([TablesExtension.create()]).build().parse(str)
-    printNode(node)
-    println(HtmlRenderer.builder().build().render(node))
+    let extensions: Array<Extension> = [TablesExtension.create()]
+    let node = Parser.builder().extensions(extensions).build().parse(str)
+    let html = HtmlRenderer.builder().extensions(extensions).build().render(node)
+    @PowerAssert(countTableBlocks(node) == 3)
+    @PowerAssert(html.contains("<th>测试</th>"))
+    @PowerAssert(html.contains("<td>Data</td>"))
+    @PowerAssert(html.contains("<hr />"))
+    @PowerAssert(html.contains("<img src=\"\" alt=\"\" />"))
+}
+
+func countTableBlocks(node: Node): Int64 {
+    var count: Int64 = if (node is TableBlock) { 1 } else { 0 }
+    var child = node.getFirstChild()
+    while (let Some(current) <- child) {
+        count += countTableBlocks(current)
+        child = current.getNext()
+    }
+    return count
 }

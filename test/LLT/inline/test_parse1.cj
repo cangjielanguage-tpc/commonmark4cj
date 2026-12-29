@@ -16,14 +16,13 @@ import std.fs.*
 @Test
 public class TestParser {
 
-    @Skip //和对标库不一致  【功能】中文逗号等特殊符号正则匹配失败
     @TestCase
     func test_parser_parse(): Unit {
         let given: String = "oh my god！何其高竣，何*其峭险！蜀道太难走*呵，_123简直难于上青_天；_传说中蚕丛和鱼凫建立了_ 蜀国，开国的年代实在久远无法详谈"
         var parser: Parser = Parser.builder().build()
         var document: Node = parser.parse(given)
         let renderer: HtmlRenderer = HtmlRenderer.builder().escapeHtml(true).build()
-        @Assert(renderer.render(document),"<p>oh my god！何其高竣，何<em>其峭险！蜀道太难走</em>呵，_123简直难于上青_天；<em>传说中蚕丛和鱼凫建立了</em> 蜀国，开国的年代实在久远无法详谈</p>")
+        @Assert(renderer.render(document),"<p>oh my god！何其高竣，何<em>其峭险！蜀道太难走</em>呵，_123简直难于上青_天；<em>传说中蚕丛和鱼凫建立了</em> 蜀国，开国的年代实在久远无法详谈</p>\n")
     }
 
     @TestCase
@@ -403,8 +402,6 @@ public class TestParser {
         let rendered: String = text.render(
             PARSER.parse("https://\noties.io/Markwon/docs/v4/core/plugins.html#registry"))
         var string = "https:// oties.io/Markwon/docs/v4/core/plugins.html#registry"
-        println(rendered)
-        println(rendered.toRuneArray().size)
         @Assert(string, rendered)
     }
 
@@ -416,8 +413,6 @@ public class TestParser {
         let rendered: String = text.render(
             PARSER.parse("┳③す▓▉㏘¤↗㊣"))
         var string = "┳③す▓▉㏘¤↗㊣"
-        println(rendered)
-        println(rendered.toRuneArray().size)
         @Assert(string, rendered)
     }
 
@@ -429,8 +424,6 @@ public class TestParser {
         let rendered: String = text.render(
             PARSER.parse("__倉_你好_頡__"))
         var string = "倉_你好_頡"
-        println(rendered)
-        println(rendered.toRuneArray().size)
         @Assert(string, rendered)
     }
 
@@ -441,8 +434,6 @@ public class TestParser {
         let rendered: String = text.render(
             PARSER.parse("哈__倉_你好_頡__，哈"))
         var string = "哈__倉_你好_頡__，哈"
-        println(rendered)
-        println(rendered.toRuneArray().size)
         @Assert(string, rendered)
     }
 
@@ -454,8 +445,6 @@ public class TestParser {
         let rendered: String = text.render(
             PARSER.parse("哈__倉_你好_頡__ ，哈"))
         var string = "哈__倉_你好_頡__ ，哈"
-        println(rendered)
-        println(rendered.toRuneArray().size)
         @Assert(string, rendered)
     }
 
@@ -476,8 +465,6 @@ public class TestParser {
         let PARSER = Parser.builder().build()
         let rendered: String = text.render(PARSER.parse("，。、sa，。、（）#&"))
         var string = "，。、sa，。、（）#&"
-        println(rendered)
-        println(rendered.toRuneArray().size)
         @Assert(string, rendered)
     }
 
@@ -487,8 +474,6 @@ public class TestParser {
         let PARSER = Parser.builder().build()
         let rendered: String = text.render(PARSER.parse("—-————__，。、__sa————-，。~、（）#~&"))
         var string = "—-————__，。、__sa————-，。~、（）#~&"
-        println(rendered)
-        println(rendered.toRuneArray().size)
         @Assert(string, rendered)
     }
 
@@ -499,8 +484,6 @@ public class TestParser {
         let PARSER = Parser.builder().build()
         let rendered: String = text.render(PARSER.parse(""))
         var string = ""
-        println(rendered)
-        println(rendered.toRuneArray().size)
         @Assert(string, rendered)
     }
 }

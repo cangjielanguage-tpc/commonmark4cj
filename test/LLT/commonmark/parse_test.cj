@@ -1,6 +1,6 @@
 // RESOURCES: spec.txt
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -11,16 +11,6 @@ import std.unicode.*
 import std.fs.*
 import std.reflect.{TypeInfo}
 import std.io.*
-
-main() {
-    let tester = ParserTest()
-    tester.ioReaderTest()
-    tester.customBlockParserFactory()
-    tester.enabledBlockTypes()
-    tester.indentation()
-    tester.inlineParser()
-    return 0
-}
 
 @Test
 public class ParserTest {
@@ -33,7 +23,6 @@ public class ParserTest {
         let input1 = File("spec.txt", Read)
         // let render: StringReader<InputStream> = StringReader(input1)
         document1 = parser.parseReader(input1)
-
 
         let spec: String = String.fromUtf8(File.readFrom("spec.txt"))
         let document2: Node = parser.parse(spec)

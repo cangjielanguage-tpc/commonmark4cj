@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -8,22 +8,6 @@ import std.unittest.testmacro.*
 import std.collection.*
 import std.unicode.*
 import std.reflect.{TypeInfo}
-
-main() {
-    let tester = ListTightLooseTest()
-    tester.tight()
-    tester.loose()
-    tester.looseNested()
-    tester.looseNested2()
-    tester.looseOuter()
-    tester.looseListItem()
-    tester.tightWithBlankLineAfter()
-    tester.tightListWithCodeBlock()
-    tester.tightListWithCodeBlock2()
-    tester.looseEmptyListItem()
-    tester.looseBlankLineAfterCodeBlock()
-    return 0
-}
 
 @Test
 public class ListTightLooseTest {

@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -8,25 +8,6 @@ import std.unittest.testmacro.*
 import std.io.*
 import std.collection.*
 import std.regex.{Regex, Matcher, MatchData, RegexOption, Position}
-
-main(): Int64 {
-    let tester = TextContentRendererTest()
-    tester.textTest()
-    tester.regexTest1()
-    tester.regexTest2()
-    tester.textContentText()
-    tester.textContentRULTest()
-    tester.textContentEmphasis()
-    tester.textContentQuotes()
-    tester.textContentLinks()
-    tester.textContentImages()
-    tester.textContentLists()
-    tester.textContentCode()
-    tester.textContentCodeBlock()
-    tester.textContentBrakes()
-    tester.textContentHtml()
-    0
-}
 
 @Test
 public class TextContentRendererTest {
@@ -51,24 +32,17 @@ public class TextContentRendererTest {
     func textContentRULTest(): Unit {
         var source: String = "<https://markdown.com.cn>"
         var rendered = defaultRenderer().render(parse(source))
-        println(rendered)
         assertEquals("\"https://markdown.com.cn\" (https://markdown.com.cn)", rendered)
     }
 
     @TestCase
     func textTest() {
-        var source: String = "oh my god！何其高竣，何*其峭险！蜀道太难走*呵，_123简直难于上青_天；_传说中蚕丛和鱼凫建立了_ 蜀国，开国的年代实在久远无法详谈"
-        var rendered: String = ""
-
-        rendered = defaultRenderer().render(parse(source))
-        println(rendered)
-        println(source)
-        println("oh my god！何其高竣，何其峭险！蜀道太难走呵，_123简直难于上青_天；传说中蚕丛和鱼凫建立了 蜀国，开国的年代实在久远无法详谈")
-        /*策略调整cangjie正则无法很好的支持中文标点 依赖中文标点的定界符会失效 依赖英文标点的定界符不受影响*/
-        // assertEquals(
-        //     "oh my god！何其高竣，何其峭险！蜀道太难走呵，_123简直难于上青_天；传说中蚕丛和鱼凫建立了 蜀国，开国的年代实在久远无法详谈",
-        //     rendered
-        // )
+        let source: String = "oh my god！何其高竣，何*其峭险！蜀道太难走*呵，_123简直难于上青_天；_传说中蚕丛和鱼凫建立了_ 蜀国，开国的年代实在久远无法详谈"
+        let rendered: String = defaultRenderer().render(parse(source))
+        assertEquals(
+            "oh my god！何其高竣，何其峭险！蜀道太难走呵，_123简直难于上青_天；传说中蚕丛和鱼凫建立了 蜀国，开国的年代实在久远无法详谈",
+            rendered
+        )
     }
 
     @TestCase

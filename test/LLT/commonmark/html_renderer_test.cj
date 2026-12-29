@@ -1,6 +1,6 @@
 // RESOURCES: spec.txt
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj
+// EXEC: cjc %import-path %L %l %f z_test.cj --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -10,30 +10,6 @@ import std.reflect.{TypeInfo}
 import std.collection.*
 import std.fs.*
 import std.core.*
-
-main(): Int64 {
-    let tester = HtmlRendererTest()
-    tester.htmlAllowingShouldNotEscapeInlineHtml()
-    tester.htmlRULTest()
-    tester.htmlAllowingShouldNotEscapeBlockHtml()
-    tester.htmlEscapingShouldEscapeInlineHtml()
-    tester.htmlEscapingShouldEscapeHtmlBlocks()
-    tester.textEscaping()
-    tester.attributeEscaping()
-    tester.percentEncodeUrlDisabled()
-    tester.percentEncodeUrl()
-    tester.attributeProviderForCodeBlock()
-    tester.attributeProviderForImage()
-    tester.attributeProviderFactoryNewInstanceForEachRender()
-    tester.overrideNodeRender()
-    tester.orderedListStartZero()
-    tester.imageAltTextWithSoftLineBreak()
-    tester.imageAltTextWithHardLineBreak()
-    tester.imageAltTextWithEntities()
-    tester.canRenderContentsOfSingleParagraph()
-    tester.threading()
-    return 0
-}
 
 @Test
 public class HtmlRendererTest {

@@ -171,6 +171,19 @@ public class LinkedHashMapTest {
         assertEquals(valueOf("3"), map["c"])
     }
 
+    @TestCase
+    public func missingKeyIndexerThrowsNoneValueException(): Unit {
+        let map = emptyMap()
+        var caught = false
+        try {
+            let value = map["missing"]
+        } catch (e: NoneValueException) {
+            caught = true
+            @PowerAssert(e.toString().contains("Value does not exist."))
+        }
+        assertTrue(caught)
+    }
+
     private func emptyMap(): Map<String, ArrayList<String>> {
         return YamlFrontMatterVisitor.readData(PARSER.parse("---\n---\n"))
     }
