@@ -1,13 +1,15 @@
 // EXEC: cjc %import-path %L %l %f --test
 // EXEC: ./main
 //
-// 覆盖项：SIT 接口一致性修复回归（API-01/02/03/13/14/27）
+// 覆盖项：SIT 接口一致性修复回归（API-01/02/03/13/14/27/28/29）
 //   API-01 DefinitionMap.keySet/values
 //   API-02 BulletList 可空 marker API 与旧方法兼容
 //   API-03 OrderedList 可空 marker API 与旧方法兼容
 //   API-13 TablesExtension.DEFAULT_MAX_CELLS/builder/maxCells 与单元格上限保护
 //   API-14 StrikethroughExtension.builder/requireTwoTildes 与默认单波浪线行为
 //   API-27 可空 setter 显式置 None 清空
+//   API-28 Html5Entities.entityToString 非实体/短串原样返回与合法实体解析
+//   API-29 ListBlockParserFactory 段落中断判断按块类型（Paragraph）
 import commonmark4cj.commonmark.*
 import commonmark4cj.table.*
 import commonmark4cj.strikethrough.*
@@ -183,5 +185,97 @@ public class ApiParity033FixTest {
             "<p>~foo~ <del>bar</del></p>\n",
             strictRenderer.render(strictParser.parse("~foo~ ~~bar~~"))
         )
+    }
+}
+
+// API-28 / API-29 SIT 12_api_coverage Java oracle 交叉验证回归（20261229）
+class ApiParityParaBlockParser <: AbstractBlockParser {
+    private let para: Block
+    public init(blk: Block) {
+        this.para = blk
+    }
+    public override func getBlock(): Block { para }
+    public override func tryContinue(state: ParserState): Option<BlockContinue> { BlockContinue.none() }
+}
+
+class ApiParityListMatchedParser <: MatchedBlockParser {
+    private let bp: AbstractBlockParser
+    private let lines: SourceLines
+    public init(bp: AbstractBlockParser, lines: SourceLines) {
+        this.bp = bp
+        this.lines = lines
+    }
+    public func getMatchedBlockParser(): AbstractBlockParser { bp }
+    public func getParagraphLines(): SourceLines { lines }
+}
+
+class ApiParityListParserState <: ParserState {
+    private let line: SourceLine
+    private let active: AbstractBlockParser
+    public init(content: String, active: AbstractBlockParser) {
+        this.line = SourceLine.of(content, None)
+        this.active = active
+    }
+    public func getLine(): SourceLine { line }
+    public func getNextLine(): String { "" }
+    public func getIndex(): Int64 { 0 }
+    public func getNextNonSpaceIndex(): Int64 { 0 }
+    public func getColumn(): Int64 { 0 }
+    public func getIndent(): Int64 { 0 }
+    public func isBlank(): Bool { false }
+    public func getActiveBlockParser(): AbstractBlockParser { active }
+}
+
+@Test
+public class ApiParity033EntityListRegressionTest {
+    @TestCase
+    public func entityToStringNonEntityReturnsInputVerbatim(): Unit {
+        let nonEntities = [
+            "plain", "xamp;", "xlt;", "xgt;", "amp;", "&amp", "&#65", "&#x41",
+            "not;entity", "", "x", "&", ";", "&;", "&#", "&amp;;x"
+        ]
+        for (s in nonEntities) {
+            @Expect(s, Html5Entities.entityToString(s))
+        }
+        // 合法实体解析不受守卫影响
+        @Expect("&", Html5Entities.entityToString("&amp;"))
+        @Expect("A", Html5Entities.entityToString("&#65;"))
+        @Expect("B", Html5Entities.entityToString("&#x42;"))
+        @Expect("B", Html5Entities.entityToString("&#X42;"))
+        @Expect("\u{FFFD}", Html5Entities.entityToString("&#0;"))
+        @Expect("\u{FFFD}", Html5Entities.entityToString("&#xD800;"))
+        @Expect("\u{FFFD}", Html5Entities.entityToString("&#;"))
+        @Expect("\u{FFFD}", Html5Entities.entityToString("&#x;"))
+        @Expect("&unknown;", Html5Entities.entityToString("&unknown;"))
+        // 端到端正文中的普通 "xamp;" 文本不被改写
+        let html = HtmlRenderer.builder().build().render(Parser.builder().build().parse("xamp; &amp; &\n"))
+        @Expect("<p>xamp; &amp; &amp;</p>\n", html)
+    }
+
+    @TestCase
+    public func listFactoryParagraphInterruptUsesBlockType(): Unit {
+        let factory = ListBlockParserFactory()
+        let paraParser = ApiParityParaBlockParser(Paragraph())
+        let paraMatched = ApiParityListMatchedParser(
+            paraParser, SourceLines.of(SourceLine.of("open paragraph", None)))
+
+        // 自定义 BlockParser 产出 Paragraph 块时同样视为段落内：2. 不可打断，1. 可打断
+        @PowerAssert(factory.tryStart(ApiParityListParserState("2. item", paraParser), paraMatched).isNone())
+        @PowerAssert(factory.tryStart(ApiParityListParserState("1. item", paraParser), paraMatched).isSome())
+        // 空列表项不可打断段落
+        @PowerAssert(factory.tryStart(ApiParityListParserState("-", paraParser), paraMatched).isNone())
+
+        // 非段落上下文对照：2. 可正常启动有序列表
+        let docParser = ApiParityParaBlockParser(Document())
+        let docMatched = ApiParityListMatchedParser(docParser, SourceLines.empty())
+        @PowerAssert(factory.tryStart(ApiParityListParserState("2. item", docParser), docMatched).isSome())
+
+        // 端到端主链对照：段落中 2. 不中断、1. 中断（规范行为）
+        let htmlTwo = HtmlRenderer.builder().build().render(
+            Parser.builder().build().parse("open paragraph\n2. item\n"))
+        @Expect("<p>open paragraph\n2. item</p>\n", htmlTwo)
+        let htmlOne = HtmlRenderer.builder().build().render(
+            Parser.builder().build().parse("open paragraph\n1. item\n"))
+        @Expect("<p>open paragraph</p>\n<ol>\n<li>item</li>\n</ol>\n", htmlOne)
     }
 }

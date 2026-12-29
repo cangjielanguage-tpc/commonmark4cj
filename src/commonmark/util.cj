@@ -292,6 +292,9 @@ public class Html5Entities {
     private static let NUMERIC_PATTERN = Regex("^&#[Xx]?")
 
     public static func entityToString(input: String): String {
+        if (!input.startsWith("&") || !input.endsWith(";")) {
+            return input
+        }
         let md: ?MatchData = NUMERIC_PATTERN.find(input)
         if (md.isSome()) {
             try {

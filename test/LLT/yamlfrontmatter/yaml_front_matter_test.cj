@@ -308,7 +308,7 @@ public class YamlFrontMatterDataTest {
 @Test
 public class YamlFrontMatterRawContentTest {
     private static let EXTENSIONS: Iterable<Extension> = ArrayList<Extension>([
-        YamlFrontMatterExtension.createWithParser(RawContentParserFactory())
+        YamlFrontMatterExtension.create(RawContentParserFactory())
     ])
     private static let PARSER: Parser = Parser.builder().extensions(EXTENSIONS).build()
     private static let RENDERER: HtmlRenderer = HtmlRenderer.builder().extensions(EXTENSIONS).build()
@@ -404,7 +404,7 @@ public class YamlFrontMatterRawContentTest {
 @Test
 public class YamlFrontMatterCustomParserTest {
     private static let EXTENSIONS: Iterable<Extension> = ArrayList<Extension>([
-        YamlFrontMatterExtension.createWithParser(CustomParserFactory())
+        YamlFrontMatterExtension.create(CustomParserFactory())
     ])
     private static let PARSER: Parser = Parser.builder().extensions(EXTENSIONS).build()
     private static let RENDERER: HtmlRenderer = HtmlRenderer.builder().extensions(EXTENSIONS).build()
@@ -674,7 +674,7 @@ public class YamlFrontMatterMarkdownRendererDataTest {
 @Test
 public class YamlFrontMatterMarkdownRendererRawContentTest {
     private static let EXTENSIONS: Iterable<Extension> = ArrayList<Extension>([
-        YamlFrontMatterExtension.createWithParser(RawContentParserFactory())
+        YamlFrontMatterExtension.create(RawContentParserFactory())
     ])
     private static let PARSER: Parser = Parser.builder().extensions(EXTENSIONS).build()
     private static let RENDERER: MarkdownRenderer = MarkdownRenderer.builder().extensions(EXTENSIONS).build()

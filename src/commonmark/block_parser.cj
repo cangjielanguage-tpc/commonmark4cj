@@ -1802,7 +1802,7 @@ public class ListBlockParserFactory <: BlockParserFactory {
         var markerIndex: Int64 = state.getNextNonSpaceIndex()
         var markerColumn: Int64 = state.getColumn() + state.getIndent()
         // A paragraph that only has link reference definitions so far is still open (0.32).
-        var inParagraph: Bool = matched is ParagraphParser
+        var inParagraph: Bool = matched.getBlock() is Paragraph
         var listData: ListData = ListBlockParser.parseList(state.getLine().getContent(), markerIndex, markerColumn,
             inParagraph) ?? return BlockStart.none()
 
