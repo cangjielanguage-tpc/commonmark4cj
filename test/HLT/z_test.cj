@@ -7,9 +7,7 @@ import std.collection.*
 import std.fs.*
 
 func assertEquals<T>(msg: String, expected: T, actual: T): Unit where T <: Equatable<T> {
-    if (expected != actual) {
-        throw Exception(msg)
-    }
+    @PowerAssert(expected == actual)
 }
 
 func assertEquals<T>(expected: T, actual: T): Unit where T <: Equatable<T> {
@@ -20,10 +18,16 @@ func assertNotEquals<T>(expected: T, actual: T): Unit where T <: Equatable<T> {
     @PowerAssert(expected != actual)
 }
 
+func assertTrue(actual: Bool): Unit {
+    @PowerAssert(actual)
+}
+
+func assertFalse(actual: Bool): Unit {
+    @PowerAssert(!actual)
+}
+
 func assertNull<T>(any: ?T): Unit {
-    if (any.isSome()) {
-        throw Exception("expected null, but was:Some()")
-    }
+    @PowerAssert(any.isNone())
 }
 
 extend<T> Option<T> {

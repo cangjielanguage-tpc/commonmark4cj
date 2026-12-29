@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj
+// EXEC: cjc %import-path %L %l %f z_test.cj --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -8,15 +8,6 @@ import std.unittest.testmacro.*
 import std.io.*
 import std.collection.*
 
-main(): Int64 {
-    let tester = TextContentWriterTest()
-    tester.whitespace()
-    tester.colon()
-    tester.line()
-    tester.writeStripped()
-    tester.write()
-    0
-}
 @Test
 public class TextContentWriterTest {
     @TestCase

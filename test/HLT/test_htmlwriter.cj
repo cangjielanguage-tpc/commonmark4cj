@@ -22,77 +22,70 @@ public class HtmlRendererTest {
         html.tag("nihao仓颉#￥", map)
         html.tag("nihao仓颉#￥", map, true)
         html.line()
+        @Assert(
+            "nihao1nihao1<nihao1><你好><nihao仓颉#￥ nihao=\"cangjie\"><nihao仓颉#￥ nihao=\"cangjie\" />\n",
+            stringBuilder.toString())
     }
 
     @TestCase
     public func htmlAllowingShouldNotEscapeInlineHtml02(): Unit {
-        var a = 0
-        try {
-            var map = HashMap<String, String>([("你好", "你好")])
-            let stringBuilder = StringBuilder()
-            let html = HtmlWriter(stringBuilder)
-            html.raw("你好")
-            html.text("你好")
-            html.tag("你好")
-            html.tag("nihao仓颉#￥", map)
-            html.tag("nihao仓颉#￥", map, true)
-            html.line()
-        } catch (e: Exception) {
-        }
-        @Assert(a,0)
+        var map = HashMap<String, String>([("你好", "你好")])
+        let stringBuilder = StringBuilder()
+        let html = HtmlWriter(stringBuilder)
+        html.raw("你好")
+        html.text("你好")
+        html.tag("你好")
+        html.tag("nihao仓颉#￥", map)
+        html.tag("nihao仓颉#￥", map, true)
+        html.line()
+        @Assert(
+            "你好你好<你好><nihao仓颉#￥ 你好=\"你好\"><nihao仓颉#￥ 你好=\"你好\" />\n",
+            stringBuilder.toString())
     }
 
     @TestCase
     public func htmlAllowingShouldNotEscapeInlineHtml03(): Unit {
-        var a = 0
-        try {
-            var map = HashMap<String, String>([("niaho1123", "cangjie")])
-            let stringBuilder = StringBuilder()
-            let html = HtmlWriter(stringBuilder)
-            html.raw("niaho1123")
-            html.text("niaho1123")
-            html.tag("niaho1123")
-            html.tag("nihao仓颉#￥", map)
-            html.tag("nihao仓颉#￥", map, true)
-            html.line()
-        } catch (e: Exception) {
-        }
-        @Assert(a,0)
+        var map = HashMap<String, String>([("niaho1123", "cangjie")])
+        let stringBuilder = StringBuilder()
+        let html = HtmlWriter(stringBuilder)
+        html.raw("niaho1123")
+        html.text("niaho1123")
+        html.tag("niaho1123")
+        html.tag("nihao仓颉#￥", map)
+        html.tag("nihao仓颉#￥", map, true)
+        html.line()
+        @Assert(
+            "niaho1123niaho1123<niaho1123><nihao仓颉#￥ niaho1123=\"cangjie\"><nihao仓颉#￥ niaho1123=\"cangjie\" />\n",
+            stringBuilder.toString())
     }
 
     @TestCase
     public func htmlAllowingShouldNotEscapeInlineHtml04(): Unit {
-        var a = 0
-        try {
-            var map = HashMap<String, String>([("nihao", "nihao仓颉")])
-            let stringBuilder = StringBuilder()
-            let html = HtmlWriter(stringBuilder)
-            html.raw("nihao仓颉#￥")
-            html.text("nihao仓颉#￥")
-            html.tag("nihao仓颉#￥")
-            html.tag("nihao仓颉#￥", map)
-            html.tag("nihao仓颉#￥", map, true)
-            html.line()
-        } catch (e: Exception) {
-        }
-        @Assert(a,0)
+        var map = HashMap<String, String>([("nihao", "nihao仓颉")])
+        let stringBuilder = StringBuilder()
+        let html = HtmlWriter(stringBuilder)
+        html.raw("nihao仓颉#￥")
+        html.text("nihao仓颉#￥")
+        html.tag("nihao仓颉#￥")
+        html.tag("nihao仓颉#￥", map)
+        html.tag("nihao仓颉#￥", map, true)
+        html.line()
+        @Assert(
+            "nihao仓颉#￥nihao仓颉#￥<nihao仓颉#￥><nihao仓颉#￥ nihao=\"nihao仓颉\"><nihao仓颉#￥ nihao=\"nihao仓颉\" />\n",
+            stringBuilder.toString())
     }
 
     @TestCase
     public func htmlAllowingShouldNotEscapeInlineHtml05(): Unit {
-        var a = 0
-        try {
-            var map = HashMap<String, String>([("", "")])
-            let stringBuilder = StringBuilder()
-            let html = HtmlWriter(stringBuilder)
-            html.raw("")
-            html.text("")
-            html.tag("")
-            html.tag("", map)
-            html.tag("", map, true)
-            html.line()
-        } catch (e: Exception) {
-        }
-        @Assert(a,0)
+        var map = HashMap<String, String>([("", "")])
+        let stringBuilder = StringBuilder()
+        let html = HtmlWriter(stringBuilder)
+        html.raw("")
+        html.text("")
+        html.tag("")
+        html.tag("", map)
+        html.tag("", map, true)
+        html.line()
+        @Assert("<>< =\"\">< =\"\" />\n", stringBuilder.toString())
     }
 }

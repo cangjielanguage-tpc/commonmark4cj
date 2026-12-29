@@ -1,16 +1,10 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj
+// EXEC: cjc %import-path %L %l %f z_test.cj --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
 import std.unittest.*
 import std.unittest.testmacro.*
-
-main(): Int64 {
-    let tester = AbstractVisitorTest()
-    tester.replacingNodeInVisitorShouldNotDestroyVisitOrder()
-    return 0
-}
 
 class AbstractVisitorImpl <: AbstractVisitor {
     public func visit(text: Text): Unit {

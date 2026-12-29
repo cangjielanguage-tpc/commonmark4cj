@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -7,18 +7,6 @@ import std.unittest.*
 import std.unittest.testmacro.*
 import std.collection.*
 import std.reflect.{TypeInfo}
-
-main() {
-    let tester = LinkReferenceDefinitionNodeTest()
-    tester.testDefinitionWithoutParagraph()
-    tester.testDefinitionWithParagraph()
-    tester.testMultipleDefinitions()
-    tester.testMultipleDefinitionsWithSameLabel()
-    tester.testDefinitionOfReplacedBlock()
-    tester.testDefinitionInListItem()
-    tester.testDefinitionInListItem2()
-    return 0
-}
 
 @Test
 public class LinkReferenceDefinitionNodeTest {

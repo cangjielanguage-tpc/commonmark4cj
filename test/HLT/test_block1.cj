@@ -22,11 +22,10 @@ public class TestCommarkBlockQuote{
     func test_BlockQuote_init2():Unit {
         var blockQuote1 = BlockQuote()
         var text = Text("仓颉")
-        try {
-            text.appendChild(blockQuote1)
-        } catch (e: IllegalArgumentException) {
-            @Assert(e.toString().contains("Parent of block must also be block (can not be inline)") ,true)
-        }
+        // API-17（用户裁决维持宽松）：Block 挂到行内节点下不抛异常
+        text.appendChild(blockQuote1)
+        @Assert(text.getFirstChild().isSome(), true)
+        @Assert(text.getFirstChild().getOrThrow() == blockQuote1, true)
     }
 
 
@@ -34,11 +33,9 @@ public class TestCommarkBlockQuote{
     func test_BlockQuote_init3():Unit {
         var blockQuote1 = BlockQuote()
         var text = Text("123")
-        try {
-            text.appendChild(blockQuote1)
-        } catch (e: IllegalArgumentException) {
-            @Assert(e.toString().contains("Parent of block must also be block (can not be inline)") ,true)
-        }
+        text.appendChild(blockQuote1)
+        @Assert(text.getFirstChild().isSome(), true)
+        @Assert(text.getFirstChild().getOrThrow() == blockQuote1, true)
     }
 
 
@@ -46,11 +43,9 @@ public class TestCommarkBlockQuote{
     func test_BlockQuote_init4():Unit {
         var blockQuote1 = BlockQuote()
         var text = Text("123仓颉")
-        try {
-            text.appendChild(blockQuote1)
-        } catch (e: IllegalArgumentException) {
-            @Assert(e.toString().contains("Parent of block must also be block (can not be inline)") ,true)
-        }
+        text.appendChild(blockQuote1)
+        @Assert(text.getFirstChild().isSome(), true)
+        @Assert(text.getFirstChild().getOrThrow() == blockQuote1, true)
     }
 
 }

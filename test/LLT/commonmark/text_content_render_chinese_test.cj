@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -8,20 +8,6 @@ import std.unittest.testmacro.*
 import std.io.*
 import std.collection.*
 
-main(): Int64 {
-    let tester = TextContentRendererChineseTest()
-    tester.textContentText()
-    tester.textContentEmphasis()
-    tester.textContentQuotes()
-    tester.textContentLinks()
-    tester.textContentImages()
-    tester.textContentLists()
-    tester.textContentCode()
-    tester.textContentCodeBlock()
-    tester.textContentBrakes()
-    tester.textContentHtml()
-    0
-}
 @Test
 public class TextContentRendererChineseTest {
     @TestCase

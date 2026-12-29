@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.strikethrough.*
@@ -9,22 +9,6 @@ import std.unittest.testmacro.*
 import std.regex.*
 import std.collection.*
 import std.core.*
-
-main() {
-    let tester = StrikethroughTest()
-    tester.oneTildeIsEnough()
-    tester.twoTildesYay()
-    tester.fourTildesNope()
-    tester.unmatched()
-    tester.threeInnerThree()
-    tester.twoInnerThree()
-    tester.tildesInside()
-    tester.strikethroughWholeParagraphWithOtherDelimiters()
-    tester.insideBlockQuote()
-    tester.delimited()
-    tester.textContentRenderer()
-    return 0
-}
 
 @Test
 public class StrikethroughTest {
@@ -102,6 +86,28 @@ public class StrikethroughTest {
         assertEquals("/foo/", CONTENT_RENDERER.render(document))
     }
 
+    @TestCase
+    public func requireTwoTildesOption(): Unit {
+        let parser = Parser.builder()
+            .extensions([StrikethroughExtension.builder().requireTwoTildes(true).build()])
+            .customDelimiterProcessor(SubscriptDelimiterProcessor())
+            .build()
+        let document = parser.parse("~foo~ ~~bar~~")
+        @Expect("(sub)foo(/sub) /bar/", CONTENT_RENDERER.render(document))
+    }
+
+    @TestCase
+    public func sourceSpans(): Unit {
+        let parser = Parser.builder().extensions(EXTENSIONS)
+            .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES).build()
+        let document = parser.parse("hey ~~there~~\n")
+        let paragraph = (document.getFirstChild().getOrThrow() as Paragraph).getOrThrow()
+        let strikethrough = paragraph.getLastChild().getOrThrow()
+        let spans = strikethrough.getSourceSpans()
+        assertEquals(1, spans.size)
+        assertEquals(SourceSpan.of(0, 4, 4, 9), spans[0])
+    }
+
     func render(source: String): String {
         return HTML_RENDERER.render(PARSER.parse(source))
     }
@@ -118,4 +124,23 @@ public class StrikethroughTest {
     }
 }
 
+class SubscriptDelimiterProcessor <: DelimiterProcessor {
+    public override func getOpeningCharacter(): Rune {
+        return r'~'
+    }
+
+    public override func getClosingCharacter(): Rune {
+        return r'~'
+    }
+
+    public override func getMinLength(): Int64 {
+        return 1
+    }
+
+    public override func process(openingRun: DelimiterRun, closingRun: DelimiterRun): Int {
+        openingRun.getOpener().insertAfter(Text("(sub)"))
+        closingRun.getCloser().insertBefore(Text("(/sub)"))
+        return 1
+    }
+}
 

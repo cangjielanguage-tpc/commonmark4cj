@@ -134,32 +134,17 @@ public class AlertsTest {
 
     @TestCase
     public func customTypeMustBeUppercase(): Unit {
-        try {
-            AlertsExtension.builder().addCustomType("info", "Information").build()
-            throw Exception("expected IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            ()
-        }
+        @AssertThrows[IllegalArgumentException](AlertsExtension.builder().addCustomType("info", "Information").build())
     }
 
     @TestCase
     public func customTypeMustNotBeEmpty(): Unit {
-        try {
-            AlertsExtension.builder().addCustomType("", "Title").build()
-            throw Exception("expected IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            ()
-        }
+        @AssertThrows[IllegalArgumentException](AlertsExtension.builder().addCustomType("", "Title").build())
     }
 
     @TestCase
     public func customTypeTitleMustNotBeEmpty(): Unit {
-        try {
-            AlertsExtension.builder().addCustomType("INFO", "").build()
-            throw Exception("expected IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            ()
-        }
+        @AssertThrows[IllegalArgumentException](AlertsExtension.builder().addCustomType("INFO", "").build())
     }
 
     // Overwriting types
@@ -198,32 +183,17 @@ public class AlertsTest {
 
     @TestCase
     public func overwriteTypesMustBeUppercase(): Unit {
-        try {
-            AlertsExtension.builder().setAllowedTypes(mapOf([("info", "Info")])).build()
-            throw Exception("expected IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            ()
-        }
+        @AssertThrows[IllegalArgumentException](AlertsExtension.builder().setAllowedTypes(mapOf([("info", "Info")])).build())
     }
 
     @TestCase
     public func overwriteTypesMustNotBeEmpty(): Unit {
-        try {
-            AlertsExtension.builder().setAllowedTypes(mapOf([("", "Info")])).build()
-            throw Exception("expected IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            ()
-        }
+        @AssertThrows[IllegalArgumentException](AlertsExtension.builder().setAllowedTypes(mapOf([("", "Info")])).build())
     }
 
     @TestCase
     public func overwriteTypesTitleMustNotBeEmpty(): Unit {
-        try {
-            AlertsExtension.builder().setAllowedTypes(mapOf([("INFO", "")])).build()
-            throw Exception("expected IllegalArgumentException")
-        } catch (e: IllegalArgumentException) {
-            ()
-        }
+        @AssertThrows[IllegalArgumentException](AlertsExtension.builder().setAllowedTypes(mapOf([("INFO", "")])).build())
     }
 
     // Custom titles

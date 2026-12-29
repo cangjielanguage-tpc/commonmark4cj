@@ -12,26 +12,19 @@ public class BitSetTest {
     @TestCase
     func test1(): Unit {
         let bb = BitSet()
-        let f = {
-            => /* for (word in bb.words) {
-                println(word.format("064b"))
-            } */
-        }
-        f()
         bb.set(0)
         bb.set(2)
         bb.set(4)
-        f()
-        println(bb.get(0))
-        println(bb.get(1))
-        println(bb.get(2))
-        println(bb.get(3))
-        println(bb.get(4))
-        f()
+        @PowerAssert(bb.get(0))
+        @PowerAssert(!bb.get(1))
+        @PowerAssert(bb.get(2))
+        @PowerAssert(!bb.get(3))
+        @PowerAssert(bb.get(4))
         bb.set(63)
-        f()
+        @PowerAssert(bb.get(63))
         bb.set(64)
-        f()
+        @PowerAssert(bb.get(64))
+        @PowerAssert(!bb.get(65))
     }
 
     @TestCase
@@ -44,14 +37,10 @@ public class BitSetTest {
 
     @TestCase
     func bitset_02(): Unit {
-        try {
-            var bit = BitSet()
-            @Assert(bit.get(922337),false)
-            bit.set(922337)
-            @Assert(bit.get(922337),true)
-        } catch (e: NegativeArraySizeException) {
-            @Assert(e.toString(),"NegativeArraySizeException: size < 0: -64")
-        }
+        var bit = BitSet()
+        @Assert(bit.get(922337),false)
+        bit.set(922337)
+        @Assert(bit.get(922337),true)
     }
 
     @TestCase
@@ -88,12 +77,9 @@ public class BitSetTest {
 
     @TestCase
     func bitset_07(): Unit {
-        try {
-            var bit = BitSet()
-            @Assert(bit.get(214748),false)
-            bit.set(-214748)
-        } catch (e: IllegalArgumentException) {
-        }
+        var bit = BitSet()
+        @Assert(bit.get(214748),false)
+        @AssertThrows[IllegalArgumentException](bit.set(-214748))
     }
 
     @TestCase

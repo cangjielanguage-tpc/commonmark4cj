@@ -180,12 +180,6 @@ public class TextContentRendererTest {
     }
 
     @TestCase
-    func TextContentRenderer26(): Unit {
-        let PARSER: Parser = Parser.builder().extensions(EXTENSIONS).build()
-        PARSER.parse("foo~bar")
-    }
-
-    @TestCase
     func TextContentRenderer23(): Unit {
         let stringBuilder = StringBuilder()
         let document: Node = PARSER.parse("> strike ~~that~~")
@@ -203,10 +197,21 @@ public class TextContentRendererTest {
     @TestCase
     func TextContentRenderer25(): Unit {
         let document: Node = PARSER.parse("> strike ~~that~~")
+        var caught = false
         try {
             (document.getFirstChild().getOrThrow().getFirstChild().getOrThrow() as Strikethrough).getOrThrow()
         } catch (e: Exception) {
-            @Assert(e.toString(),"NoneValueException")
+            caught = true
+            @Assert(e.toString(), "NoneValueException")
         }
+        @Assert(caught, true)
+    }
+
+    @TestCase
+    func TextContentRenderer26(): Unit {
+        let PARSER: Parser = Parser.builder().extensions(EXTENSIONS).build()
+        let document = PARSER.parse("foo~bar")
+        @Assert("<p>foo~bar</p>\n", HTML_RENDERER.render(document))
+        @Assert("foo~bar", CONTENT_RENDERER.render(document))
     }
 }

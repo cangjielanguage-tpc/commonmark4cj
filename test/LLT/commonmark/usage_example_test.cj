@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -7,15 +7,6 @@ import std.unittest.*
 import std.unittest.testmacro.*
 import std.regex.*
 import std.collection.*
-
-main() {
-    let tester = UsageExampleTest()
-    tester.parseAndRender()
-    tester.visitor()
-    tester.addAttributes()
-    tester.customizeRendering()
-    return 0
-}
 
 @Test
 public class UsageExampleTest {

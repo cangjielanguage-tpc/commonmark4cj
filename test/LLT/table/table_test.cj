@@ -1,4 +1,4 @@
-// EXEC: cjc %import-path %L %l %f
+// EXEC: cjc %import-path %L %l %f --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -8,18 +8,6 @@ import std.unittest.testmacro.*
 import std.io.*
 import std.collection.*
 import std.regex.{Regex, Matcher, MatchData, RegexOption, Position}
-
-main(): Int64 {
-    let tester = TableTT()
-    tester.mustHaveHeaderAndSeparator()
-    tester.separatorMustBeOneOrMore()
-    tester.separatorMustNotContainInvalidChars()
-    tester.separatorCanHaveLeadingSpaceThenPipe()
-    tester.testTablesSpec()
-    tester.stringTest()
-    tester.TestTablesTextContent()
-    0
-}
 
 @Test
 public class TableTT {
@@ -144,7 +132,6 @@ public class TableTT {
                 "</tr>\n" +
                 "</tbody>\n" +
                 "</table>\n") == true)
-
 
         @PowerAssert(tt.assertRendering("Abc|Def\n---|---\n    1|2", "<table>\n" +
                 "<thead>\n" +
@@ -395,7 +382,6 @@ public class TableTT {
                 "</tbody>\n" +
                 "</table>\n") == true)
 
-
         @PowerAssert(tt.assertRendering("Abc|Def\n :--- |---\n1|2", "<table>\n" +
                 "<thead>\n" +
                 "<tr>\n" +
@@ -480,8 +466,6 @@ public class TableTT {
                 "</tr>\n" +
                 "</tbody>\n" +
                 "</table>\n") == true)
-
-
 
         @PowerAssert(tt.assertRendering("||Alveolar|Bilabial\n" +
                         "|:--|:-:|:-:\n" +
@@ -652,7 +636,6 @@ public class TableTT {
         @PowerAssert(tt.assertRendering("Abc|\n---|\n", expected))
         @PowerAssert(tt.assertRendering("|Abc\n---\n", "|Abc"))
         @PowerAssert(tt.assertRendering("Abc\n|---\n", "Abc\n|---"))
-
 
         let expected2 = "Abc\n1"
         @PowerAssert(tt.assertRendering("|Abc\n|---\n|1", expected2))

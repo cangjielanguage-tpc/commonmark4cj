@@ -1,5 +1,5 @@
 // DEPENDENCE: ../z_test.cj
-// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused
+// EXEC: cjc %import-path %L %l %f z_test.cj -Woff unused --test
 // EXEC: ./main
 
 import commonmark4cj.commonmark.*
@@ -7,14 +7,6 @@ import std.unittest.*
 import std.unittest.testmacro.*
 import std.collection.*
 import std.reflect.{TypeInfo}
-
-main() {
-    let tester = DelimitedTest()
-    tester.emphasisDelimiters()
-    tester.delimiterOpenCloseProcessorCanUseCustomPunctuation()
-    tester.delimiterOpenCloseProcessorCanRelaxFlanking()
-    return 0
-}
 
 class DelimitedAbstractVisitor <: AbstractVisitor {
     var list: ArrayList<Delimited> = ArrayList<Delimited>()
