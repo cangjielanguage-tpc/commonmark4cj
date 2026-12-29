@@ -1335,7 +1335,7 @@ class CoreHtmlNodeRenderer <: AbstractVisitor & NodeRenderer {
     }
 
     public override func visit(orderedList: OrderedList): Unit {
-        let start: Int = orderedList.getStartNumber()
+        let start: Int = orderedList.getMarkerStartNumber() ?? 1
         let attrs: Attributes = Attributes()
         if (start != 1) {
             attrs.put("start", start.toString())
@@ -1896,7 +1896,7 @@ public class FastHtmlNodeRenderer {
     }
 
     func visitOrderedList(list: OrderedList): Unit {
-        let start: Int = list.getStartNumber()
+        let start: Int = list.getMarkerStartNumber() ?? 1
         if (uses(list, "ol", BIT_OL)) {
             let attrs: Attributes = Attributes()
             if (start != 1) {

@@ -4,12 +4,15 @@ class TableBlockParser <: AbstractBlockParser {
     private var block: TableBlock = TableBlock()
     private let columns: ArrayList<TableCellInfo>
     private let rowLines = ArrayList<SourceLine>()
+    private let maxCells: ?Int64
+    private var cells: Int64 = 0
 
     private var canHaveLazyContinuationLines_ = true
 
-    init(columns: ArrayList<TableCellInfo>, headerLine: SourceLine) {
+    init(columns: ArrayList<TableCellInfo>, headerLine: SourceLine, maxCells: ?Int64) {
         this.columns = columns
         this.rowLines.add(headerLine)
+        this.maxCells = maxCells
     }
 
     public func canHaveLazyContinuationLines(): Bool {
@@ -96,6 +99,13 @@ class TableBlockParser <: AbstractBlockParser {
     }
 
     private func parseCell(cell: SourceLine, column: Int64, inlineParser: InlineParser): TableCell {
+        if (let Some(maxCells) <- maxCells) {
+            if (cells >= maxCells) {
+                throw IllegalArgumentException(
+                    "Aborting parsing because maximum number of cells reached (maxCells = ${maxCells})")
+            }
+            cells++
+        }
         var tableCell: TableCell = TableCell()
         if (let Some(sourceSpan) <- cell.getSourceSpan()) {
             tableCell.addSourceSpan(sourceSpan)
@@ -274,6 +284,12 @@ class TableBlockParser <: AbstractBlockParser {
 }
 
 class TableBlockFactory <: AbstractBlockParserFactory {
+    private let maxCells: ?Int64
+
+    public init(maxCells: ?Int64) {
+        this.maxCells = maxCells
+    }
+
     public func getFastStartKind(): Int64 {
         return 13
     }
@@ -298,7 +314,7 @@ class TableBlockFactory <: AbstractBlockParserFactory {
                 let headerCells = TableBlockParser.split(paragraph)
                 if (columns.size >= headerCells.size) {
                     return BlockStart
-                        .of(TableBlockParser(columns, paragraph))
+                        .of(TableBlockParser(columns, paragraph, maxCells))
                         .atIndex(state.getIndex())
                         .replaceParagraphLines(1)
                 }

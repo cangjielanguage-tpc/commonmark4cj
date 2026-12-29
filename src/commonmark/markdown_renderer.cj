@@ -911,12 +911,7 @@ private class MarkdownBulletListHolder <: MarkdownListHolder {
 
     public init(parent: ?MarkdownListHolder, bulletList: BulletList) {
         super(parent)
-        let bulletMarker: Rune = bulletList.getBulletMarker()
-        this.marker = if (bulletMarker == NULL_CHAR) {
-            "-"
-        } else {
-            "${bulletMarker}"
-        }
+        this.marker = bulletList.getMarker() ?? "-"
     }
 
     public func getMarker(): String {
@@ -930,13 +925,8 @@ private class MarkdownOrderedListHolder <: MarkdownListHolder {
 
     public init(parent: ?MarkdownListHolder, orderedList: OrderedList) {
         super(parent)
-        let listDelimiter: Rune = orderedList.getDelimiter()
-        this.delimiter = if (listDelimiter == NULL_CHAR) {
-            "."
-        } else {
-            "${listDelimiter}"
-        }
-        this.number = orderedList.getStartNumber()
+        this.delimiter = orderedList.getMarkerDelimiter() ?? "."
+        this.number = orderedList.getMarkerStartNumber() ?? 1
     }
 
     public func getDelimiter(): String {

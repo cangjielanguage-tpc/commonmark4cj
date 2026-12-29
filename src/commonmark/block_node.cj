@@ -87,8 +87,8 @@ public open class ThematicBreak <: Block {
         return literal
     }
 
-    public func setLiteral(literal: String): Unit {
-        this.literal = Some(literal)
+    public func setLiteral(literal: ?String): Unit {
+        this.literal = literal
     }
 
     public open func getNodeType(): NodeType {
@@ -186,8 +186,18 @@ public open class FencedCodeBlock <: Block {
         return None
     }
 
-    public func setFenceCharacter(fenceCharacter: String): Unit {
-        this.fenceCharacter = Some(fenceCharacter)
+    public func setFenceCharacter(fenceCharacter: ?String): Unit {
+        this.fenceCharacter = fenceCharacter
+        if (let Some(value) <- fenceCharacter) {
+            let runes = value.toRuneArray()
+            this.fenceChar = if (runes.size > 0) {
+                runes[0]
+            } else {
+                NULL_CHAR
+            }
+        } else {
+            this.fenceChar = NULL_CHAR
+        }
     }
 
     public func getFenceChar(): Rune {
@@ -219,12 +229,15 @@ public open class FencedCodeBlock <: Block {
      *
      * @throws IllegalArgumentException if {@code openingFenceLength} is less than 3
      */
-    public func setOpeningFenceLength(openingFenceLength: Int64): Unit {
-        if (openingFenceLength < 3) {
-            throw IllegalArgumentException("openingFenceLength needs to be >= 3")
+    public func setOpeningFenceLength(openingFenceLength: ?Int64): Unit {
+        if (let Some(value) <- openingFenceLength) {
+            if (value < 3) {
+                throw IllegalArgumentException("openingFenceLength needs to be >= 3")
+            }
         }
-        validateFenceLengths(Some(openingFenceLength), closingFenceLength)
-        this.openingFenceLength = Some(openingFenceLength)
+        validateFenceLengths(openingFenceLength, closingFenceLength)
+        this.openingFenceLength = openingFenceLength
+        this.fenceLength = openingFenceLength ?? 0
     }
 
     /**
@@ -240,12 +253,14 @@ public open class FencedCodeBlock <: Block {
      *
      * @throws IllegalArgumentException if {@code closingFenceLength} is less than 3
      */
-    public func setClosingFenceLength(closingFenceLength: Int64): Unit {
-        if (closingFenceLength < 3) {
-            throw IllegalArgumentException("closingFenceLength needs to be >= 3")
+    public func setClosingFenceLength(closingFenceLength: ?Int64): Unit {
+        if (let Some(value) <- closingFenceLength) {
+            if (value < 3) {
+                throw IllegalArgumentException("closingFenceLength needs to be >= 3")
+            }
         }
-        validateFenceLengths(openingFenceLength, Some(closingFenceLength))
-        this.closingFenceLength = Some(closingFenceLength)
+        validateFenceLengths(openingFenceLength, closingFenceLength)
+        this.closingFenceLength = closingFenceLength
     }
 
     /**
@@ -315,8 +330,8 @@ public open class ListItem <: Block {
         return markerIndent
     }
 
-    public func setMarkerIndent(markerIndent: Int64): Unit {
-        this.markerIndent = Some(markerIndent)
+    public func setMarkerIndent(markerIndent: ?Int64): Unit {
+        this.markerIndent = markerIndent
     }
 
     /**
@@ -328,8 +343,8 @@ public open class ListItem <: Block {
         return contentIndent
     }
 
-    public func setContentIndent(contentIndent: Int64): Unit {
-        this.contentIndent = Some(contentIndent)
+    public func setContentIndent(contentIndent: ?Int64): Unit {
+        this.contentIndent = contentIndent
     }
 
     public open func getNodeType(): NodeType {
@@ -374,10 +389,17 @@ public abstract class ListBlock <: Block {
 }
 
 public open class BulletList <: ListBlock {
-    private var bulletMarker: Rune
+    private var marker: ?String = None
+
+    public init() {
+    }
 
     public init(bulletMarker: Rune) {
-        this.bulletMarker = bulletMarker
+        this.marker = if (bulletMarker != NULL_CHAR) {
+            Some("${bulletMarker}")
+        } else {
+            None
+        }
     }
 
     public open func accept(visitor: Visitor): Unit {
@@ -388,12 +410,39 @@ public open class BulletList <: ListBlock {
         renderer.visitBulletList(this)
     }
 
-    public func getBulletMarker(): Rune {
-        return bulletMarker
+    /**
+     * @return the bullet list marker that was used, e.g. `-`, `*` or `+`, if available, or None otherwise
+     */
+    public func getMarker(): ?String {
+        return marker
     }
 
+    public func setMarker(marker: ?String): Unit {
+        this.marker = marker
+    }
+
+    /**
+     * @deprecated use {@link #getMarker()} instead
+     */
+    public func getBulletMarker(): Rune {
+        if (let Some(value) <- marker) {
+            let runes = value.toRuneArray()
+            if (runes.size > 0) {
+                return runes[0]
+            }
+        }
+        return NULL_CHAR
+    }
+
+    /**
+     * @deprecated use {@link #setMarker(?String)} instead
+     */
     public func setBulletMarker(bulletMarker: Rune): Unit {
-        this.bulletMarker = bulletMarker
+        this.marker = if (bulletMarker != NULL_CHAR) {
+            Some("${bulletMarker}")
+        } else {
+            None
+        }
     }
 
     public open func getNodeType(): NodeType {
@@ -402,12 +451,23 @@ public open class BulletList <: ListBlock {
 }
 
 public open class OrderedList <: ListBlock {
-    private var startNumber: Int64
-    private var delimiter: Rune
+    private var markerStartNumber: ?Int64 = None
+    private var markerDelimiter: ?String = None
+
+    public init() {
+    }
 
     public init(startNumber: Int64, delimiter: Rune) {
-        this.startNumber = startNumber
-        this.delimiter = delimiter
+        this.markerStartNumber = if (startNumber != 0) {
+            Some(startNumber)
+        } else {
+            None
+        }
+        this.markerDelimiter = if (delimiter != NULL_CHAR) {
+            Some("${delimiter}")
+        } else {
+            None
+        }
     }
 
     public open func accept(visitor: Visitor): Unit {
@@ -418,20 +478,68 @@ public open class OrderedList <: ListBlock {
         renderer.visitOrderedList(this)
     }
 
+    /**
+     * @return the start number used in the marker, e.g. `1`, if available, or None otherwise
+     */
+    public func getMarkerStartNumber(): ?Int64 {
+        return markerStartNumber
+    }
+
+    public func setMarkerStartNumber(markerStartNumber: ?Int64): Unit {
+        this.markerStartNumber = markerStartNumber
+    }
+
+    /**
+     * @return the delimiter used in the marker, e.g. `.` or `)`, if available, or None otherwise
+     */
+    public func getMarkerDelimiter(): ?String {
+        return markerDelimiter
+    }
+
+    public func setMarkerDelimiter(markerDelimiter: ?String): Unit {
+        this.markerDelimiter = markerDelimiter
+    }
+
+    /**
+     * @deprecated use {@link #getMarkerStartNumber()} instead
+     */
     public func getStartNumber(): Int64 {
-        return startNumber
+        return markerStartNumber ?? 0
     }
 
+    /**
+     * @deprecated use {@link #setMarkerStartNumber(?Int64)} instead
+     */
     public func setStartNumber(startNumber: Int64): Unit {
-        this.startNumber = startNumber
+        this.markerStartNumber = if (startNumber != 0) {
+            Some(startNumber)
+        } else {
+            None
+        }
     }
 
+    /**
+     * @deprecated use {@link #getMarkerDelimiter()} instead
+     */
     public func getDelimiter(): Rune {
-        return delimiter
+        if (let Some(value) <- markerDelimiter) {
+            let runes = value.toRuneArray()
+            if (runes.size > 0) {
+                return runes[0]
+            }
+        }
+        return NULL_CHAR
     }
 
+    /**
+     * @deprecated use {@link #setMarkerDelimiter(?String)} instead
+     */
     public func setDelimiter(delimiter: Rune): Unit {
-        this.delimiter = delimiter
+        this.markerDelimiter = if (delimiter != NULL_CHAR) {
+            Some("${delimiter}")
+        } else {
+            None
+        }
     }
 
     public open func getNodeType(): NodeType {

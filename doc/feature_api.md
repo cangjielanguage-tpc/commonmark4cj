@@ -24,7 +24,7 @@ flowchart LR
 
 场景：markdown解析得到的节点树，不同类型节点为不同的Node子类
 
-约束：Block 类型节点的父节点必须也是 Block 类型，将 Block 挂到行内节点下时 appendChild/prependChild/insertBefore/insertAfter 抛出 IllegalArgumentException；getSourceSpans 返回的源跨度仅在解析器启用 includeSourceSpans 后有值，否则为空列表
+约束：Block.getParent 仅当父节点为 Block 时返回父节点，否则返回 None；appendChild/prependChild/insertBefore/insertAfter 不校验父节点类型（将 Block 挂到行内节点下时不抛异常，按宽松挂接处理）；getSourceSpans 返回的源跨度仅在解析器启用 includeSourceSpans 后有值，否则为空列表
 
 可靠性：NA
 
@@ -94,15 +94,13 @@ public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
      */
     public func addSourceSpan(sourceSpan: SourceSpan): Unit
     /*
-     * 末尾添加子节点
+     * 末尾添加子节点（不校验父节点类型，Block 挂到行内节点下也不抛异常）
      * 参数 Node - 子节点
-     * 异常 IllegalArgumentException - 当子节点为 Block 类型而父节点不是 Block 时
      */
     public func appendChild(child: Node): Unit
     /*
-     * 开头添加子节点
+     * 开头添加子节点（不校验父节点类型，Block 挂到行内节点下也不抛异常）
      * 参数 Node - 子节点
-     * 异常 IllegalArgumentException - 当子节点为 Block 类型而父节点不是 Block 时
      */
     public func prependChild(child: Node): Unit
     /*
@@ -111,15 +109,13 @@ public abstract class Node <: Context & ToString & Equatable<Node> & Hashable {
     public func unlink(): Unit
     
     /*
-     * 后插入一个兄弟节点
+     * 后插入一个兄弟节点（不校验父节点类型）
      * 参数 Node - 兄弟节点
-     * 异常 IllegalArgumentException - 当兄弟节点为 Block 类型而当前节点的父节点不是 Block 时
      */
     public func insertAfter(sibling: Node): Unit
     /*
-     * 前插入一个兄弟节点
+     * 前插入一个兄弟节点（不校验父节点类型）
      * 参数 Node - 兄弟节点
-     * 异常 IllegalArgumentException - 当兄弟节点为 Block 类型而当前节点的父节点不是 Block 时
      */
     public func insertBefore(sibling: Node): Unit
     /*
@@ -489,9 +485,9 @@ public class ThematicBreak <: Block {
     public func getLiteral(): ?String
     /*
      * 设置主题分隔线原文
-     * 参数 String - 原文
+     * 参数 ?String - 原文（传 None 清空）
      */
-    public func setLiteral(literal: String): Unit
+    public func setLiteral(literal: ?String): Unit
 }
 
 public class Document <: Block {
@@ -541,9 +537,9 @@ public class FencedCodeBlock <: Block {
     public func getFenceCharacter(): ?String
     /*
      * 设置围栏字符字符串
-     * 参数 String - 围栏字符
+     * 参数 ?String - 围栏字符（传 None 清空）
      */
-    public func setFenceCharacter(fenceCharacter: String): Unit
+    public func setFenceCharacter(fenceCharacter: ?String): Unit
     /*
      * 获取围栏字符（反引号 ` 或波浪号 ~，由解析器根据源文本设置，新建节点默认为 NUL）
      * 返回值 Rune - 围栏字符
@@ -570,20 +566,20 @@ public class FencedCodeBlock <: Block {
      */
     public func getOpeningFenceLength(): ?Int64
     /*
-     * 设置开围栏长度，小于 3 时抛出 IllegalArgumentException
-     * 参数 Int64 - 开围栏长度
+     * 设置开围栏长度（传 None 清空；非 None 且小于 3 时抛出 IllegalArgumentException）
+     * 参数 ?Int64 - 开围栏长度
      */
-    public func setOpeningFenceLength(openingFenceLength: Int64): Unit
+    public func setOpeningFenceLength(openingFenceLength: ?Int64): Unit
     /*
      * 获取闭围栏长度（未闭合时返回 None）
      * 返回值 ?Int64 - 闭围栏长度
      */
     public func getClosingFenceLength(): ?Int64
     /*
-     * 设置闭围栏长度，小于 3 或小于开围栏长度时抛出 IllegalArgumentException
-     * 参数 Int64 - 闭围栏长度
+     * 设置闭围栏长度（传 None 清空；非 None 且小于 3 或小于开围栏长度时抛出 IllegalArgumentException）
+     * 参数 ?Int64 - 闭围栏长度
      */
-    public func setClosingFenceLength(closingFenceLength: Int64): Unit
+    public func setClosingFenceLength(closingFenceLength: ?Int64): Unit
     /*
      * 获取围栏与代码块的缩进量
      * 返回值 Int64 - 围栏与代码块的缩进量
@@ -629,9 +625,9 @@ public class ListItem <: Block {
     public func getMarkerIndent(): ?Int64
     /*
      * 设置列表标记缩进
-     * 参数 Int64 - 标记缩进
+     * 参数 ?Int64 - 标记缩进（传 None 清空）
      */
-    public func setMarkerIndent(markerIndent: Int64): Unit
+    public func setMarkerIndent(markerIndent: ?Int64): Unit
     /*
      * 获取列表内容缩进（解析器写入，未设置时返回 None）
      * 返回值 ?Int64 - 内容缩进
@@ -639,9 +635,9 @@ public class ListItem <: Block {
     public func getContentIndent(): ?Int64
     /*
      * 设置列表内容缩进
-     * 参数 Int64 - 内容缩进
+     * 参数 ?Int64 - 内容缩进（传 None 清空）
      */
-    public func setContentIndent(contentIndent: Int64): Unit
+    public func setContentIndent(contentIndent: ?Int64): Unit
 }
 
 public class Heading <: Block {
@@ -681,8 +677,12 @@ public abstract class ListBlock <: Block {
  */
 public class BulletList <: ListBlock {
     /*
+     * 初始化（未记录标记）
+     */
+    public init()
+    /*
      * 初始化
-     * 参数 Rune - 标记
+     * 参数 Rune - 标记（'\0' 表示未记录标记）
      */
     public init(bulletMarker: Rune): Unit
     /*
@@ -692,12 +692,22 @@ public class BulletList <: ListBlock {
     public func accept(visitor: Visitor): Unit
 
     /*
-     * 获取标记
+     * 获取标记（如 "-"、"*"、"+"，未记录时返回 None）
+     * 返回值 ?String - 标记
+     */
+    public func getMarker(): ?String
+    /*
+     * 设置标记（传 None 表示未记录）
+     * 参数 ?String - 标记
+     */
+    public func setMarker(marker: ?String): Unit
+    /*
+     * 获取标记（已弃用，请使用 getMarker；未记录时返回 '\0'）
      * 返回值 Rune - 标记
      */
     public func getBulletMarker(): Rune
     /*
-     * 设置标记
+     * 设置标记（已弃用，请使用 setMarker；传 '\0' 表示未记录）
      * 参数 Rune - 标记
      */
     public func setBulletMarker(bulletMarker: Rune): Unit
@@ -707,9 +717,13 @@ public class BulletList <: ListBlock {
  */
 public class OrderedList <: ListBlock {
     /*
+     * 初始化（未记录起始数字与分隔符）
+     */
+    public init()
+    /*
      * 初始化
-     * 参数 Int64 - 起始数字
-     * 参数 Rune - 分隔符
+     * 参数 Int64 - 起始数字（0 表示未记录）
+     * 参数 Rune - 分隔符（'\0' 表示未记录）
      */
     public init(startNumber: Int64, delimiter: Rune)
     /*
@@ -718,22 +732,42 @@ public class OrderedList <: ListBlock {
      */
     public func accept(visitor: Visitor): Unit
     /*
-     * 获取起始数字
+     * 获取起始数字（未记录时返回 None）
+     * 返回值 ?Int64 - 起始数字
+     */
+    public func getMarkerStartNumber(): ?Int64
+    /*
+     * 设置起始数字（传 None 表示未记录）
+     * 参数 ?Int64 - 起始数字
+     */
+    public func setMarkerStartNumber(markerStartNumber: ?Int64): Unit
+    /*
+     * 获取分隔符（如 "."、")"，未记录时返回 None）
+     * 返回值 ?String - 分隔符
+     */
+    public func getMarkerDelimiter(): ?String
+    /*
+     * 设置分隔符（传 None 表示未记录）
+     * 参数 ?String - 分隔符
+     */
+    public func setMarkerDelimiter(markerDelimiter: ?String): Unit
+    /*
+     * 获取起始数字（已弃用，请使用 getMarkerStartNumber；未记录时返回 0）
      * 返回值 Int64 - 起始数字
      */
     public func getStartNumber(): Int64
     /*
-     * 设置起始数字
+     * 设置起始数字（已弃用，请使用 setMarkerStartNumber；传 0 表示未记录）
      * 参数 Int64 - 起始数字
      */
     public func setStartNumber(startNumber: Int64): Unit
     /*
-     * 获取分隔符
+     * 获取分隔符（已弃用，请使用 getMarkerDelimiter；未记录时返回 '\0'）
      * 返回值 Rune - 分隔符
      */
     public func getDelimiter(): Rune
     /*
-     * 设置分隔符
+     * 设置分隔符（已弃用，请使用 setMarkerDelimiter；传 '\0' 表示未记录）
      * 参数 Rune - 分隔符
      */
     public func setDelimiter(delimiter: Rune): Unit
@@ -823,6 +857,50 @@ public class Definitions {
      * 返回值 ?Definition - 命中的定义，不存在时返回 None
      */
     public func getDefinition(typ: String, label: String): ?Definition
+}
+
+/**
+ * 按标签存储和查询链接引用定义的映射（标签大小写不敏感、规范化后存储；仅作 API 表面保留，解析器使用 Definitions）
+ */
+public class DefinitionMap {
+    /*
+     * 初始化
+     * 参数 String - 定义类型名
+     */
+    public DefinitionMap(typ: String)
+    /*
+     * 获取定义类型名
+     * 返回值 String - 定义类型名
+     */
+    public func getType(): String
+    /*
+     * 合并另一个定义表中的定义（已存在的标签不覆盖）
+     * 参数 DefinitionMap - 另一个定义表
+     */
+    public func addAll(that: DefinitionMap): Unit
+    /*
+     * 标签不存在时存入定义并返回 None，已存在时返回已有定义
+     * 参数 String - 标签（内部规范化）
+     * 参数 LinkReferenceDefinition - 定义节点
+     * 返回值 ?LinkReferenceDefinition - 已有定义或 None
+     */
+    public func putIfAbsent(label: String, definition: LinkReferenceDefinition): ?LinkReferenceDefinition
+    /*
+     * 按标签查询定义（标签内部规范化）
+     * 参数 String - 标签
+     * 返回值 ?LinkReferenceDefinition - 命中的定义或 None
+     */
+    public func get(label: String): ?LinkReferenceDefinition
+    /*
+     * 获取所有规范化标签
+     * 返回值 HashSet<String> - 标签集合
+     */
+    public func keySet(): HashSet<String>
+    /*
+     * 获取所有定义
+     * 返回值 ArrayList<LinkReferenceDefinition> - 定义列表
+     */
+    public func values(): ArrayList<LinkReferenceDefinition>
 }
 ```
 
@@ -2444,10 +2522,16 @@ public class Strikethrough <: CustomNode & Delimited {
 public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
 
     /*
-     * 拓展插件
+     * 使用默认配置创建扩展（默认 requireTwoTildes=false，单波浪线 ~ 与双波浪线 ~~ 均可表示删除线）
      * 返回值 Extension - Extension
      */
     public static func create(): Extension
+
+    /*
+     * 创建扩展配置构建器
+     * 返回值 StrikethroughExtensionBuilder - 构建器
+     */
+    public static func builder(): StrikethroughExtensionBuilder
     
     /*
      * 插件拓展 
@@ -2471,6 +2555,21 @@ public class StrikethroughExtension <: ParserExtension & HtmlRendererExtension &
      */
     public override func ext(rendererBuilder: MarkdownRendererBuilder): Unit
 }
+
+public class StrikethroughExtensionBuilder {
+    /*
+     * 设置是否必须使用两个波浪线 ~~ 才表示删除线（默认 false，即单波浪线也可用）
+     * 参数 Bool - 是否要求两个波浪线
+     * 返回值 StrikethroughExtensionBuilder - this
+     */
+    public func requireTwoTildes(requireTwoTildes: Bool): StrikethroughExtensionBuilder
+
+    /*
+     * 构建扩展
+     * 返回值 Extension - Extension
+     */
+    public func build(): Extension
+}
 ```
 
 ##### 2.4.2 示例
@@ -2490,8 +2589,8 @@ public class StrikethroughTest {
     private static let CONTENT_RENDERER: TextContentRenderer = TextContentRenderer.builder().extensions(EXTENSIONS).build()
 
     @TestCase
-    public func oneTildeIsNotEnough(): Unit {
-        assertRendering("~foo~", "<p>~foo~</p>\n")
+    public func oneTildeIsEnough(): Unit {
+        assertRendering("~foo~", "<p><del>foo</del></p>\n")
     }
 
     func render(source: String): String {
@@ -2615,10 +2714,20 @@ public class TableRow <: CustomNode {}
 
 public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextContentRendererExtension & MarkdownRendererExtension {
     /*
-     * 拓展插件
+     * 单个表格默认允许解析的最大单元格数（1,000,000）
+     */
+    public static let DEFAULT_MAX_CELLS: Int64 = 1_000_000
+
+    /*
+     * 使用默认配置创建扩展（默认 maxCells 为 DEFAULT_MAX_CELLS，超过上限时解析抛出 IllegalArgumentException）
      * 返回值 Extension - Extension
      */
     public static func create(): Extension
+    /*
+     * 创建扩展配置构建器
+     * 返回值 TablesExtensionBuilder - 构建器
+     */
+    public static func builder(): TablesExtensionBuilder
     /*
      * 拓展插件
      * 参数 ParserBuilder - ParserBuilder
@@ -2639,6 +2748,22 @@ public class TablesExtension <: ParserExtension & HtmlRendererExtension & TextCo
      * 参数 MarkdownRendererBuilder - MarkdownRendererBuilder
      */
     public func ext(rendererBuilder: MarkdownRendererBuilder): Unit
+}
+
+public class TablesExtensionBuilder {
+    /*
+     * 设置单个表格允许解析的最大单元格数；超过上限时解析抛出 IllegalArgumentException。
+     * 默认值为 TablesExtension.DEFAULT_MAX_CELLS；传 None 表示不限制。
+     * 参数 ?Int64 - 最大单元格数
+     * 返回值 TablesExtensionBuilder - this
+     */
+    public func maxCells(maxCells: ?Int64): TablesExtensionBuilder
+
+    /*
+     * 构建扩展
+     * 返回值 Extension - Extension
+     */
+    public func build(): Extension
 }
 ```
 
@@ -3569,7 +3694,7 @@ public class MarkdownRenderDocTest {
 | 包名 | 入口类 | 节点 / 能力 | 支持渲染器 |
 | --- | --- | --- | --- |
 | `commonmark4cj.table` | `TablesExtension` | `TableBlock`、`TableHead`、`TableBody`、`TableRow`、`TableCell` | HTML / TextContent / Markdown |
-| `commonmark4cj.strikethrough` | `StrikethroughExtension` | `Strikethrough`（`~~text~~`） | HTML / TextContent / Markdown |
+| `commonmark4cj.strikethrough` | `StrikethroughExtension` | `Strikethrough`（默认 `~text~` 或 `~~text~~`；可用 `requireTwoTildes(true)` 仅接受双波浪线） | HTML / TextContent / Markdown |
 | `commonmark4cj.ins` | `InsExtension` | `Ins`（`++text++`） | HTML / TextContent / Markdown |
 | `commonmark4cj.headinganchor` | `HeadingAnchorExtension` | 标题 `id` 属性（`HeadingAnchorExtension.builder()`） | HTML |
 | `commonmark4cj.imageattributes` | `ImageAttributesExtension` | `ImageAttributes`（`![](url){width=.. height=..}`） | HTML |
