@@ -3711,7 +3711,7 @@ public class MarkdownRenderDocTest {
 - `AlertsExtension.builder()`：`setAllowedTypes`、`addCustomType`、`allowCustomTitles`、`allowNestedAlerts`；
 - `FootnotesExtension.builder().inlineFootnotes(true)`：启用 `^[inline]` 行内脚注；
 - `HeadingAnchorExtension.builder()`：`defaultId`、`idPrefix`、`idSuffix`，也可通过 `IdGenerator.builder()` 自定义生成规则；
-- `YamlFrontMatterExtension.createWithParser(factory)`：替换默认 `YamlSubsetParserFactory`（内置 `RawContentParserFactory` 可选）。
+- `YamlFrontMatterExtension.create(factory)`：替换默认 `YamlSubsetParserFactory`（内置 `RawContentParserFactory` 可选）。
 
 #### 4.2 GitHub 扩展预设
 

@@ -143,10 +143,10 @@ public class YamlFrontMatterExtension <: ParserExtension & MarkdownRendererExten
     }
 
     public static func create(): Extension {
-        return createWithParser(YamlSubsetParserFactory())
+        return create(YamlSubsetParserFactory())
     }
 
-    public static func createWithParser(factory: FrontMatterParserFactory): Extension {
+    public static func create(factory: FrontMatterParserFactory): Extension {
         return YamlFrontMatterExtension(factory)
     }
 
