@@ -998,7 +998,7 @@ public class HtmlBlockParserFactory <: BlockParserFactory {
         if (dp.indent >= 4 || nextNonSpace + 1 >= dp.lineSize || dp.lineBytes[nextNonSpace] != b'<') {
             return None
         }
-        let allowType7 = !(matched.isParagraphFlag || dp.activeOp.canLazyFlag)
+        let allowType7 = !(matched.isParagraphFlag || dp.activeOp.blockParser.canHaveLazyContinuationLines())
         if (let Some(blockType) <- matchBlockType(dp.lineBytes, dp.lineContent, nextNonSpace, dp.lineSize, allowType7)) {
             let closer: Regex = HtmlBlockParser.BLOCK_PATTERNS[blockType][1]
             let open = OpenBlockParser.forHtmlBlock(HtmlBlockParser(closer))

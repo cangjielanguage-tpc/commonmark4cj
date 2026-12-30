@@ -738,7 +738,9 @@ class InlineParserImpl <: InlineParser & InlineParserState {
     private func parseLineBreak(): Node {
         scanner.next()
 
-        if (trailingSpaces >= 2) {
+        let hard = trailingSpaces >= 2
+        trailingSpaces = 0
+        if (hard) {
             return HardLineBreak()
         } else {
             return SoftLineBreak()
