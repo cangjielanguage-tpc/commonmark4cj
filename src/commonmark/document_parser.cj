@@ -50,6 +50,7 @@ class DocumentParser <: ParserState {
     var columnIsInTab: Bool = false
 
     private var needReplaceNull: Bool = true
+    private var nulLineInfos: ?HashMap<Int, NulLineInfo> = None
     var nextNonSpace: Int64 = 0
     var nextNonSpaceColumn: Int64 = 0
     var indent: Int64 = 0
@@ -343,6 +344,76 @@ class DocumentParser <: ParserState {
         this.lineContent = content
         this.lineBytes = unsafe { content.rawData() }
         this.lineSize = content.size
+
+        // Internal spans use replaced byte offsets (U+FFFD is 3 UTF-8 bytes). Record original NUL
+        // positions so public spans can be mapped back to original byte coordinates after parsing.
+        if (includeBlocksSourceSpans && needReplaceNull && ln.indexOf(b'\0').isSome()) {
+            let raw = unsafe { ln.rawData() }
+            let positions = ArrayList<Int>()
+            for (i in 0..ln.size) {
+                if (raw[i] == b'\0') {
+                    positions.add(i)
+                }
+            }
+            let map = nulLineInfos ?? HashMap<Int, NulLineInfo>()
+            map[lineIndex] = NulLineInfo(inputIndex, positions)
+            nulLineInfos = Some(map)
+        }
+    }
+
+    /**
+     * Map SourceSpans on NUL-containing lines from internal replaced UTF-8 byte coordinates back to
+     * original input byte coordinates. Must run after inline parsing and post processors.
+     */
+    func fixNulSourceSpans(document: Node): Unit {
+        if (let Some(infoMap) <- nulLineInfos) {
+            if (infoMap.isEmpty()) {
+                return
+            }
+            let stack = ArrayList<Node>()
+            stack.add(document)
+            while (!stack.isEmpty()) {
+                let node = stack.remove(at: stack.size - 1)
+                var child = node.getFirstChild()
+                while (let Some(c) <- child) {
+                    stack.add(c)
+                    child = c.getNext()
+                }
+                let spans = node.getSourceSpans()
+                if (spans.isEmpty()) {
+                    continue
+                }
+                let newSpans = ArrayList<SourceSpan>(spans.size)
+                for (s in spans) {
+                    if (let Some(info) <- infoMap.get(s.getLineIndex())) {
+                        let c0 = mapOriginalOffset(s.getColumnIndex(), info.nulPositions)
+                        let c1 = mapOriginalOffset(s.getColumnIndex() + s.getLength(), info.nulPositions)
+                        newSpans.add(SourceSpan.of(s.getLineIndex(), c0, info.inputIndex + c0, c1 - c0))
+                    } else {
+                        newSpans.add(s)
+                    }
+                }
+                node.setSourceSpans(newSpans)
+            }
+        }
+    }
+
+    private static func mapOriginalOffset(x: Int, nulPositions: ArrayList<Int>): Int {
+        var k: Int = 0
+        while (k < nulPositions.size) {
+            let p = nulPositions[k]
+            let replacedStart = p + 2 * k
+            let replacedEnd = replacedStart + 3
+            if (x >= replacedEnd) {
+                k++
+            } else if (x > replacedStart) {
+                // Boundary inside the 3-byte U+FFFD sequence: clamp to the original NUL byte.
+                return p
+            } else {
+                break
+            }
+        }
+        return x - 2 * k
     }
 
     /**
@@ -468,8 +539,9 @@ class DocumentParser <: ParserState {
         // appropriate block.
 
         // First check for a lazy paragraph continuation:
-        if (!startedNewBlock && !blank && activeOp.canLazyFlag) { /*cjlint-ignore !G.EXP.03 */
+        if (!startedNewBlock && !blank && activeOp.blockParser.canHaveLazyContinuationLines()) {
             // lazy paragraph continuation
+            activeOp.sourceIndex = lastIndex
             addLine()
         } else {
 
@@ -946,12 +1018,21 @@ class MatchedBlockParserImpl <: MatchedBlockParser {
     }
 }
 
+class NulLineInfo {
+    let inputIndex: Int
+    let nulPositions: ArrayList<Int>
+
+    init(inputIndex: Int, nulPositions: ArrayList<Int>) {
+        this.inputIndex = inputIndex
+        this.nulPositions = nulPositions
+    }
+}
+
 class OpenBlockParser {
     let blockParser: AbstractBlockParser
     var sourceIndex: Int
     let block: Block
     let isContainerFlag: Bool
-    let canLazyFlag: Bool
     let isParagraphFlag: Bool
     let kind: Int64
     var paragraph: ?ParagraphParser = None
@@ -971,7 +1052,6 @@ class OpenBlockParser {
         this.sourceIndex = sourceIndex
         this.block = blockParser.getBlock()
         this.isContainerFlag = blockParser.isContainer()
-        this.canLazyFlag = blockParser.canHaveLazyContinuationLines()
         this.isParagraphFlag = this.block is Paragraph
         this.kind = 0
     }
@@ -981,74 +1061,72 @@ class OpenBlockParser {
         kind: Int64,
         block: Block,
         isContainer: Bool,
-        canLazy: Bool,
         isParagraph: Bool
     ) {
         this.blockParser = blockParser
         this.sourceIndex = 0
         this.block = block
         this.isContainerFlag = isContainer
-        this.canLazyFlag = canLazy
         this.isParagraphFlag = isParagraph
         this.kind = kind
     }
 
     static func forDocument(p: DocumentBlockParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 2, p.getBlock(), true, false, false)
+        let o = OpenBlockParser(p, 2, p.getBlock(), true, false)
         o.document = Some(p)
         return o
     }
 
     static func forBlockQuote(p: BlockQuoteParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 1, p.getBlock(), true, false, false)
+        let o = OpenBlockParser(p, 1, p.getBlock(), true, false)
         o.blockQuote = Some(p)
         return o
     }
 
     static func forFenced(p: FencedCodeBlockParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 3, p.getBlock(), false, false, false)
+        let o = OpenBlockParser(p, 3, p.getBlock(), false, false)
         o.fenced = Some(p)
         return o
     }
 
     static func forHeading(p: HeadingParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 4, p.getBlock(), false, false, false)
+        let o = OpenBlockParser(p, 4, p.getBlock(), false, false)
         o.heading = Some(p)
         return o
     }
 
     static func forHtmlBlock(p: HtmlBlockParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 5, p.getBlock(), false, false, false)
+        let o = OpenBlockParser(p, 5, p.getBlock(), false, false)
         o.htmlBlock = Some(p)
         return o
     }
 
     static func forIndented(p: IndentedCodeBlockParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 6, p.getBlock(), false, false, false)
+        let o = OpenBlockParser(p, 6, p.getBlock(), false, false)
         o.indented = Some(p)
         return o
     }
 
     static func forListBlock(p: ListBlockParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 7, p.getBlock(), true, false, false)
+        let o = OpenBlockParser(p, 7, p.getBlock(), true, false)
         o.listBlock = Some(p)
         return o
     }
 
     static func forListItem(p: ListItemParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 8, p.getBlock(), true, false, false)
+        let o = OpenBlockParser(p, 8, p.getBlock(), true, false)
         o.listItem = Some(p)
         return o
     }
 
     static func forParagraph(p: ParagraphParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 9, p.getBlock(), false, true, true)
+        let o = OpenBlockParser(p, 9, p.getBlock(), false, true)
         o.paragraph = Some(p)
         return o
     }
 
     static func forThematic(p: ThematicBreakParser): OpenBlockParser {
-        let o = OpenBlockParser(p, 10, p.getBlock(), false, false, false)
+        let o = OpenBlockParser(p, 10, p.getBlock(), false, false)
         o.thematic = Some(p)
         return o
     }

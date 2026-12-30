@@ -63,7 +63,9 @@ public class Parser {
     public func parse(input: String): Node {
         let documentParser: DocumentParser = createDocumentParser()
         let document: Node = documentParser.parse(input)
-        return postProcess(document)
+        let doc = postProcess(document)
+        documentParser.fixNulSourceSpans(doc)
+        return doc
     }
 
     /**
@@ -87,7 +89,9 @@ public class Parser {
     public func parseReader(input: InputStream): Node {
         let documentParser: DocumentParser = createDocumentParser()
         let document: Node = documentParser.parse(input)
-        return postProcess(document)
+        let doc = postProcess(document)
+        documentParser.fixNulSourceSpans(doc)
+        return doc
     }
 
     private func createDocumentParser(): DocumentParser {

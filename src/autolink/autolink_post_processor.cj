@@ -38,7 +38,7 @@ class AutolinkPostProcessor <: PostProcessor {
 
     func linkify(originalTextNode: Text): Unit {
         let literal = originalTextNode.getLiteral()
-        if (!linkExtractor.mightContainLink(literal)) {
+        if (!literal.isEmpty() && !linkExtractor.mightContainLink(literal)) {
             return
         }
 

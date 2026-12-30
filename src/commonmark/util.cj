@@ -389,7 +389,8 @@ class StringLineReader {
         }
     }
 
-    // 合法 UTF-8 直接构造；非法字节替换为 U+FFFD，对齐 Java Reader 的解码行为
+    // 合法 UTF-8 直接构造；非法字节逐字节替换为 U+FFFD（每个非法字节产出一个 U+FFFD）。
+    // 注意与 Java Reader 按最大子部分（maximal subpart）替换的数量不同，契约见 parse_reader_utf8_test.cj
     private static func decodeUtf8Lossy(bytes: ArrayList<Byte>): String {
         let data = bytes.toArray()
         try {
