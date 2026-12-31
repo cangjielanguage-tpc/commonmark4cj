@@ -739,55 +739,10 @@ class HtmlBuffer {
             lastByte = arr[n - 1]
             return
         }
-        var dst = sz
-        if (dst + n + extra > data.size) {
+        if (sz + n + extra > data.size) {
             grow(n + extra)
         }
-        var src: Int64 = 0
-        i = 0
-        while (i < n) {
-            let b = arr[i]
-            if (b == b'&' || b == b'<' || b == b'>' || b == b'"') {
-                if (i > src) {
-                    arr.copyTo(data, src, dst, i - src)
-                    dst += i - src
-                }
-                if (b == b'&') {
-                    data[dst] = b'&'
-                    data[dst + 1] = b'a'
-                    data[dst + 2] = b'm'
-                    data[dst + 3] = b'p'
-                    data[dst + 4] = b';'
-                    dst += 5
-                } else if (b == b'<') {
-                    data[dst] = b'&'
-                    data[dst + 1] = b'l'
-                    data[dst + 2] = b't'
-                    data[dst + 3] = b';'
-                    dst += 4
-                } else if (b == b'>') {
-                    data[dst] = b'&'
-                    data[dst + 1] = b'g'
-                    data[dst + 2] = b't'
-                    data[dst + 3] = b';'
-                    dst += 4
-                } else {
-                    data[dst] = b'&'
-                    data[dst + 1] = b'q'
-                    data[dst + 2] = b'u'
-                    data[dst + 3] = b'o'
-                    data[dst + 4] = b't'
-                    data[dst + 5] = b';'
-                    dst += 6
-                }
-                src = i + 1
-            }
-            i++
-        }
-        if (src < n) {
-            arr.copyTo(data, src, dst, n - src)
-            dst += n - src
-        }
+        let dst = writeEscapedAt(s, sz)
         size = dst
         if (dst > 0) {
             lastByte = data[dst - 1]
@@ -1057,30 +1012,7 @@ public class HtmlWriter {
      * Write a tag with ordered attributes, optionally as a void element.
      */
     public func tag(name: String, attrs: Attributes, voidElement: Bool): Unit {
-        if (let Some(f) <- fastBuf) {
-            f.writeTagAttrs(name, attrs.rawValues(), voidElement)
-            return
-        }
-        append("<")
-        append(name)
-        let values = attrs.rawValues()
-        if (values.size > 0) {
-            for ((k, v) in values) {
-                append(" ")
-                append(Escaping.escapeHtml(k))
-                match (v) {
-                    case Some(value) =>
-                        append("=\"")
-                        append(Escaping.escapeHtml(value))
-                        append("\"")
-                    case None => ()
-                }
-            }
-        }
-        if (voidElement) {
-            append(" /")
-        }
-        append(">")
+        tag(name, attrs.rawValues(), voidElement)
     }
 
     public func line(): Unit {
